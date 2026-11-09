@@ -1,0 +1,86 @@
+package system
+
+import (
+	"errors"
+	"os/exec"
+	"reflect"
+	"testing"
+)
+
+var _ PackageManager = (*Brew)(nil)
+
+func TestBrewName(test *testing.T) {
+	if got := NewBrew().Name(); got != "brew" {
+		test.Errorf("Name() = %q, want %q", got, "brew")
+	}
+}
+
+func TestBrewIsRootRequired(test *testing.T) {
+	if NewBrew().IsRootRequired() {
+		test.Error("IsRootRequired() = true, want false")
+	}
+}
+
+func TestBrewInstall(test *testing.T) {
+	test.Run("runs brew install with every package", func(test *testing.T) {
+		logPath := installFakeCommand(test, "brew", 0)
+
+		if err := NewBrew().Install("caddy", "mkcert"); err != nil {
+			test.Fatalf("unexpected error: %v", err)
+		}
+
+		if got, want := readCalls(test, logPath), []string{"install caddy mkcert"}; !reflect.DeepEqual(got, want) {
+			test.Errorf("brew calls = %v, want %v", got, want)
+		}
+	})
+
+	test.Run("returns exit error when brew fails", func(test *testing.T) {
+		installFakeCommand(test, "brew", 1)
+
+		var exitError *exec.ExitError
+		if err := NewBrew().Install("caddy"); !errors.As(err, &exitError) {
+			test.Errorf("error = %v, want *exec.ExitError", err)
+		}
+	})
+
+	test.Run("returns not found error when brew is missing", func(test *testing.T) {
+		test.Setenv("PATH", test.TempDir())
+
+		if err := NewBrew().Install("caddy"); !errors.Is(err, exec.ErrNotFound) {
+			test.Errorf("error = %v, want %v", err, exec.ErrNotFound)
+		}
+	})
+}
+
+func TestBrewIsInstalled(test *testing.T) {
+	testCases := []struct {
+		name     string
+		exitCode int
+		want     bool
+	}{
+		{name: "returns true when brew list succeeds", exitCode: 0, want: true},
+		{name: "returns false when brew list fails", exitCode: 1, want: false},
+	}
+
+	for _, testCase := range testCases {
+		test.Run(testCase.name, func(test *testing.T) {
+			logPath := installFakeCommand(test, "brew", testCase.exitCode)
+
+			if got := NewBrew().IsInstalled("caddy"); got != testCase.want {
+				test.Errorf("IsInstalled() = %v, want %v", got, testCase.want)
+			}
+
+			if got, want := readCalls(test, logPath), []string{"list caddy"}; !reflect.DeepEqual(got, want) {
+				test.Errorf("brew calls = %v, want %v", got, want)
+			}
+		})
+	}
+
+	test.Run("returns false when brew is missing", func(test *testing.T) {
+		test.Setenv("PATH", test.TempDir())
+
+		if NewBrew().IsInstalled("caddy") {
+			test.Error("IsInstalled() = true, want false")
+		}
+	})
+}
