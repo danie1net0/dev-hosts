@@ -1,0 +1,40 @@
+BINARY := dev-hosts
+PACKAGE := ./cmd/dev-hosts
+BIN_DIRECTORY := bin
+LINUX_ARCHITECTURE ?= arm64
+LINUX_BINARY := $(BIN_DIRECTORY)/$(BINARY)-linux-$(LINUX_ARCHITECTURE)
+MACHINES ?= debian fedora arch ubuntu
+
+.PHONY: build linux run-linux test vet fmt check clean
+
+build:
+	go build -o $(BIN_DIRECTORY)/$(BINARY) $(PACKAGE)
+
+linux:
+	GOOS=linux GOARCH=$(LINUX_ARCHITECTURE) go build -o $(LINUX_BINARY) $(PACKAGE)
+
+run-linux: linux
+	@for machine in $(MACHINES); do \
+		echo "== $$machine"; \
+		orb -m $$machine ./$(LINUX_BINARY) || exit 1; \
+	done
+
+test:
+	go test -race -cover ./...
+
+vet:
+	go vet ./...
+
+fmt:
+	gofmt -w .
+
+check: vet test
+	@unformatted="$$(gofmt -l .)"; \
+	if [ -n "$$unformatted" ]; then \
+		echo "arquivos sem gofmt:"; \
+		echo "$$unformatted"; \
+		exit 1; \
+	fi
+
+clean:
+	rm -rf $(BIN_DIRECTORY)
