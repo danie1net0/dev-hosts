@@ -1,4 +1,4 @@
-package system
+package packagemanager
 
 import (
 	"errors"
@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-var _ PackageManager = (*Apt)(nil)
+var _ Manager = (*Apt)(nil)
 
 func TestAptName(test *testing.T) {
 	if got := NewApt().Name(); got != "apt" {

@@ -1,4 +1,4 @@
-package system
+package packagemanager
 
 type Brew struct{}
 

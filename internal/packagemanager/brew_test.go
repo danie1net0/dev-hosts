@@ -1,4 +1,4 @@
-package system
+package packagemanager
 
 import (
 	"errors"
@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-var _ PackageManager = (*Brew)(nil)
+var _ Manager = (*Brew)(nil)
 
 func TestBrewName(test *testing.T) {
 	if got := NewBrew().Name(); got != "brew" {
