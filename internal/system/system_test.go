@@ -38,9 +38,15 @@ func (fake *fakePackageManager) IsRootRequired() bool {
 func installFakeCommand(test *testing.T, name string, exitCode int) string {
 	test.Helper()
 
+	return installFakeCommandWithOutput(test, name, "", exitCode)
+}
+
+func installFakeCommandWithOutput(test *testing.T, name string, output string, exitCode int) string {
+	test.Helper()
+
 	directory := test.TempDir()
 	logPath := filepath.Join(directory, name+".log")
-	script := fmt.Sprintf("#!/bin/sh\necho \"$@\" >> '%s'\nexit %d\n", logPath, exitCode)
+	script := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$*\" >> '%s'\nprintf '%%s' '%s'\nexit %d\n", logPath, output, exitCode)
 
 	if err := os.WriteFile(filepath.Join(directory, name), []byte(script), 0o755); err != nil {
 		test.Fatal(err)
@@ -198,6 +204,54 @@ func TestRunCommandSilently(test *testing.T) {
 		var exitError *exec.ExitError
 		if err := runCommandSilently("tool"); !errors.As(err, &exitError) {
 			test.Errorf("error = %v, want *exec.ExitError", err)
+		}
+	})
+}
+
+func TestCommandOutput(test *testing.T) {
+	test.Run("returns standard output", func(test *testing.T) {
+		logPath := installFakeCommandWithOutput(test, "tool", "first line\nsecond line", 0)
+
+		output, err := commandOutput("tool", "a", "b")
+		if err != nil {
+			test.Fatalf("unexpected error: %v", err)
+		}
+
+		if want := "first line\nsecond line"; output != want {
+			test.Errorf("output = %q, want %q", output, want)
+		}
+
+		if got, want := readCalls(test, logPath), []string{"a b"}; !reflect.DeepEqual(got, want) {
+			test.Errorf("calls = %v, want %v", got, want)
+		}
+	})
+
+	test.Run("returns partial output and exit error on non-zero exit code", func(test *testing.T) {
+		installFakeCommandWithOutput(test, "tool", "partial", 1)
+
+		output, err := commandOutput("tool")
+
+		var exitError *exec.ExitError
+		if !errors.As(err, &exitError) {
+			test.Errorf("error = %v, want *exec.ExitError", err)
+		}
+
+		if want := "partial"; output != want {
+			test.Errorf("output = %q, want %q", output, want)
+		}
+	})
+
+	test.Run("returns not found error for unknown command", func(test *testing.T) {
+		test.Setenv("PATH", test.TempDir())
+
+		output, err := commandOutput("tool")
+
+		if !errors.Is(err, exec.ErrNotFound) {
+			test.Errorf("error = %v, want %v", err, exec.ErrNotFound)
+		}
+
+		if output != "" {
+			test.Errorf("output = %q, want empty", output)
 		}
 	})
 }

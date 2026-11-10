@@ -67,3 +67,9 @@ func runCommandAsRoot(name string, arguments ...string) error {
 
 	return runCommand(name, arguments...)
 }
+
+func commandOutput(name string, arguments ...string) (string, error) {
+	output, err := exec.Command(name, arguments...).Output()
+
+	return string(output), err
+}
