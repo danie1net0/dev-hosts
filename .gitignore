@@ -1,1 +1,11 @@
 .idea/
+
+/bin/
+/hosts
+/dev-hosts
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
