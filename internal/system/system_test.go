@@ -2,8 +2,10 @@ package system
 
 import (
 	"errors"
+	"io/fs"
 	"reflect"
 	"testing"
+	"testing/fstest"
 
 	"gitlab.com/danie1net0/dev-hosts/internal/packagemanager"
 )
@@ -37,10 +39,10 @@ func (fake *fakePackageManager) IsRootRequired() bool {
 func TestNewOperatingSystem(test *testing.T) {
 	packageManager := &fakePackageManager{}
 
-	operatingSystem := NewOperatingSystem("macOS", packageManager)
+	operatingSystem := NewOperatingSystem(Darwin, packageManager)
 
-	if operatingSystem.Name != "macOS" {
-		test.Errorf("Name = %q, want %q", operatingSystem.Name, "macOS")
+	if operatingSystem.Family != Darwin {
+		test.Errorf("Family = %q, want %q", operatingSystem.Family, Darwin)
 	}
 
 	if operatingSystem.PackageManager != packageManager {
@@ -94,7 +96,7 @@ func TestOperatingSystemInstall(test *testing.T) {
 				installError: testCase.installError,
 			}
 
-			err := NewOperatingSystem("test", packageManager).Install(testCase.packages...)
+			err := NewOperatingSystem(Debian, packageManager).Install(testCase.packages...)
 
 			if !errors.Is(err, testCase.wantError) {
 				test.Errorf("error = %v, want %v", err, testCase.wantError)
@@ -105,4 +107,283 @@ func TestOperatingSystemInstall(test *testing.T) {
 			}
 		})
 	}
+}
+
+func newOSReleaseFileSystem(content string) fstest.MapFS {
+	return fstest.MapFS{
+		"etc/os-release": {Data: []byte(content)},
+	}
+}
+
+func stubPlatform(test *testing.T, operatingSystemName string, fileSystem fs.FS) {
+	originalOperatingSystem := currentOperatingSystem
+	originalFileSystem := rootFileSystem
+
+	currentOperatingSystem = operatingSystemName
+	rootFileSystem = fileSystem
+
+	test.Cleanup(func() {
+		currentOperatingSystem = originalOperatingSystem
+		rootFileSystem = originalFileSystem
+	})
+}
+
+func errorMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+
+	return err.Error()
+}
+
+func TestParseOSRelease(test *testing.T) {
+	testCases := []struct {
+		name       string
+		content    string
+		wantFields map[string]string
+	}{
+		{
+			name:       "parses unquoted values",
+			content:    "ID=debian\nVERSION_ID=12",
+			wantFields: map[string]string{"ID": "debian", "VERSION_ID": "12"},
+		},
+		{
+			name:       "removes double quotes",
+			content:    `PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"`,
+			wantFields: map[string]string{"PRETTY_NAME": "Debian GNU/Linux 12 (bookworm)"},
+		},
+		{
+			name:       "removes single quotes",
+			content:    "ID='fedora'",
+			wantFields: map[string]string{"ID": "fedora"},
+		},
+		{
+			name:       "keeps equals sign inside value",
+			content:    `HOME_URL="https://example.com/?page=1"`,
+			wantFields: map[string]string{"HOME_URL": "https://example.com/?page=1"},
+		},
+		{
+			name:       "keeps empty value",
+			content:    "VARIANT_ID=",
+			wantFields: map[string]string{"VARIANT_ID": ""},
+		},
+		{
+			name:       "ignores lines without separator",
+			content:    "# comment\n\nID=arch\n",
+			wantFields: map[string]string{"ID": "arch"},
+		},
+		{
+			name:       "returns empty map for empty content",
+			content:    "",
+			wantFields: map[string]string{},
+		},
+	}
+
+	for _, testCase := range testCases {
+		test.Run(testCase.name, func(test *testing.T) {
+			fields := parseOSRelease(testCase.content)
+
+			if !reflect.DeepEqual(fields, testCase.wantFields) {
+				test.Errorf("fields = %v, want %v", fields, testCase.wantFields)
+			}
+		})
+	}
+}
+
+func TestReadOSRelease(test *testing.T) {
+	test.Run("returns file content", func(test *testing.T) {
+		content, err := readOSRelease(newOSReleaseFileSystem("ID=debian\n"))
+
+		if err != nil {
+			test.Fatalf("error = %v, want nil", err)
+		}
+
+		if content != "ID=debian\n" {
+			test.Errorf("content = %q, want %q", content, "ID=debian\n")
+		}
+	})
+
+	test.Run("wraps missing file error", func(test *testing.T) {
+		content, err := readOSRelease(fstest.MapFS{})
+
+		if !errors.Is(err, fs.ErrNotExist) {
+			test.Errorf("error = %v, want %v", err, fs.ErrNotExist)
+		}
+
+		if content != "" {
+			test.Errorf("content = %q, want empty", content)
+		}
+	})
+}
+
+func TestDetectLinux(test *testing.T) {
+	testCases := []struct {
+		name             string
+		content          string
+		wantFamily       Family
+		wantErrorMessage string
+	}{
+		{
+			name:       "detects debian by ID",
+			content:    "ID=debian",
+			wantFamily: Debian,
+		},
+		{
+			name:       "detects fedora by ID",
+			content:    "ID=fedora",
+			wantFamily: Fedora,
+		},
+		{
+			name:       "detects ubuntu as debian by ID_LIKE",
+			content:    "ID=ubuntu\nID_LIKE=debian",
+			wantFamily: Debian,
+		},
+		{
+			name:       "detects archarm as arch by ID_LIKE",
+			content:    "ID=archarm\nID_LIKE=arch",
+			wantFamily: Arch,
+		},
+		{
+			name:       "detects linuxmint as debian by later ID_LIKE entry",
+			content:    "ID=linuxmint\nID_LIKE=\"ubuntu debian\"",
+			wantFamily: Debian,
+		},
+		{
+			name:       "detects rocky as fedora by quoted ID_LIKE",
+			content:    "ID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"",
+			wantFamily: Fedora,
+		},
+		{
+			name:       "prefers ID over ID_LIKE",
+			content:    "ID=fedora\nID_LIKE=debian",
+			wantFamily: Fedora,
+		},
+		{
+			name:             "returns error for unknown family",
+			content:          "ID=opensuse-tumbleweed\nID_LIKE=\"opensuse suse\"",
+			wantErrorMessage: `unknown linux family "opensuse-tumbleweed"`,
+		},
+		{
+			name:             "returns error when ID is missing",
+			content:          "ID_LIKE=debian",
+			wantErrorMessage: "os-release has no ID",
+		},
+	}
+
+	for _, testCase := range testCases {
+		test.Run(testCase.name, func(test *testing.T) {
+			family, err := detectLinux(newOSReleaseFileSystem(testCase.content))
+
+			if family != testCase.wantFamily {
+				test.Errorf("family = %q, want %q", family, testCase.wantFamily)
+			}
+
+			if errorMessage(err) != testCase.wantErrorMessage {
+				test.Errorf("error = %q, want %q", errorMessage(err), testCase.wantErrorMessage)
+			}
+		})
+	}
+
+	test.Run("returns read error when os-release is missing", func(test *testing.T) {
+		family, err := detectLinux(fstest.MapFS{})
+
+		if !errors.Is(err, fs.ErrNotExist) {
+			test.Errorf("error = %v, want %v", err, fs.ErrNotExist)
+		}
+
+		if family != "" {
+			test.Errorf("family = %q, want empty", family)
+		}
+	})
+}
+
+func TestDetect(test *testing.T) {
+	testCases := []struct {
+		name                string
+		operatingSystemName string
+		content             string
+		wantOperatingSystem *OperatingSystem
+		wantErrorMessage    string
+	}{
+		{
+			name:                "detects macOS with brew",
+			operatingSystemName: "darwin",
+			wantOperatingSystem: NewOperatingSystem(Darwin, packagemanager.NewBrew()),
+		},
+		{
+			name:                "detects debian with apt",
+			operatingSystemName: "linux",
+			content:             "ID=debian",
+			wantOperatingSystem: NewOperatingSystem(Debian, packagemanager.NewApt()),
+		},
+		{
+			name:                "detects debian derivative with apt",
+			operatingSystemName: "linux",
+			content:             "ID=ubuntu\nID_LIKE=debian",
+			wantOperatingSystem: NewOperatingSystem(Debian, packagemanager.NewApt()),
+		},
+		{
+			name:                "returns error for fedora",
+			operatingSystemName: "linux",
+			content:             "ID=fedora",
+			wantErrorMessage:    `unsupported linux distribution "fedora"`,
+		},
+		{
+			name:                "returns error for arch",
+			operatingSystemName: "linux",
+			content:             "ID=arch",
+			wantErrorMessage:    `unsupported linux distribution "arch"`,
+		},
+		{
+			name:                "returns linux detection error",
+			operatingSystemName: "linux",
+			content:             "ID=opensuse-tumbleweed",
+			wantErrorMessage:    `unknown linux family "opensuse-tumbleweed"`,
+		},
+		{
+			name:                "returns error for unsupported operating system",
+			operatingSystemName: "windows",
+			wantErrorMessage:    "windows is not supported yet",
+		},
+	}
+
+	for _, testCase := range testCases {
+		test.Run(testCase.name, func(test *testing.T) {
+			stubPlatform(test, testCase.operatingSystemName, newOSReleaseFileSystem(testCase.content))
+
+			operatingSystem, err := Detect()
+
+			if !reflect.DeepEqual(operatingSystem, testCase.wantOperatingSystem) {
+				test.Errorf("operating system = %+v, want %+v", operatingSystem, testCase.wantOperatingSystem)
+			}
+
+			if errorMessage(err) != testCase.wantErrorMessage {
+				test.Errorf("error = %q, want %q", errorMessage(err), testCase.wantErrorMessage)
+			}
+		})
+	}
+
+	test.Run("does not read os-release on macOS", func(test *testing.T) {
+		stubPlatform(test, "darwin", fstest.MapFS{})
+
+		_, err := Detect()
+
+		if err != nil {
+			test.Errorf("error = %v, want nil", err)
+		}
+	})
+
+	test.Run("returns read error when os-release is missing", func(test *testing.T) {
+		stubPlatform(test, "linux", fstest.MapFS{})
+
+		operatingSystem, err := Detect()
+
+		if !errors.Is(err, fs.ErrNotExist) {
+			test.Errorf("error = %v, want %v", err, fs.ErrNotExist)
+		}
+
+		if operatingSystem != nil {
+			test.Errorf("operating system = %+v, want nil", operatingSystem)
+		}
+	})
 }
