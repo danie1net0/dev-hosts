@@ -8,36 +8,11 @@ import (
 	"testing/fstest"
 
 	"gitlab.com/danie1net0/dev-hosts/internal/packagemanager"
+	"gitlab.com/danie1net0/dev-hosts/internal/packagemanager/packagemanagertest"
 )
 
-var _ packagemanager.Manager = (*fakePackageManager)(nil)
-
-type fakePackageManager struct {
-	installed    map[string]bool
-	installError error
-	calls        [][]string
-}
-
-func (fake *fakePackageManager) Name() string {
-	return "fake"
-}
-
-func (fake *fakePackageManager) Install(packages ...string) error {
-	fake.calls = append(fake.calls, packages)
-
-	return fake.installError
-}
-
-func (fake *fakePackageManager) IsInstalled(packageName string) bool {
-	return fake.installed[packageName]
-}
-
-func (fake *fakePackageManager) IsRootRequired() bool {
-	return false
-}
-
 func TestNewOperatingSystem(test *testing.T) {
-	packageManager := &fakePackageManager{}
+	packageManager := &packagemanagertest.Fake{}
 
 	operatingSystem := NewOperatingSystem(Darwin, packageManager)
 
@@ -91,9 +66,9 @@ func TestOperatingSystemInstall(test *testing.T) {
 
 	for _, testCase := range testCases {
 		test.Run(testCase.name, func(test *testing.T) {
-			packageManager := &fakePackageManager{
-				installed:    testCase.installed,
-				installError: testCase.installError,
+			packageManager := &packagemanagertest.Fake{
+				Installed:    testCase.installed,
+				InstallError: testCase.installError,
 			}
 
 			err := NewOperatingSystem(Debian, packageManager).Install(testCase.packages...)
@@ -102,8 +77,8 @@ func TestOperatingSystemInstall(test *testing.T) {
 				test.Errorf("error = %v, want %v", err, testCase.wantError)
 			}
 
-			if !reflect.DeepEqual(packageManager.calls, testCase.wantCalls) {
-				test.Errorf("Install calls = %v, want %v", packageManager.calls, testCase.wantCalls)
+			if !reflect.DeepEqual(packageManager.Calls, testCase.wantCalls) {
+				test.Errorf("Install calls = %v, want %v", packageManager.Calls, testCase.wantCalls)
 			}
 		})
 	}
