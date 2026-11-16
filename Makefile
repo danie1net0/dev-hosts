@@ -1,5 +1,5 @@
-BINARY := dev-hosts
-PACKAGE := ./cmd/dev-hosts
+BINARY := devhosts
+PACKAGE := ./cmd/devhosts
 BIN_DIRECTORY := bin
 LINUX_ARCHITECTURE ?= arm64
 LINUX_BINARY := $(BIN_DIRECTORY)/$(BINARY)-linux-$(LINUX_ARCHITECTURE)
