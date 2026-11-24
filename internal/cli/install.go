@@ -30,16 +30,7 @@ safe to run install again.`,
 				return err
 			}
 
-			fmt.Fprintln(output, "Installing required packages...")
-
-			err = setup.NewInstall(operatingSystem).Execute()
-			if err != nil {
-				return fmt.Errorf("failed to install required packages: %w", err)
-			}
-
-			fmt.Fprintln(output, "Required packages are ready.")
-
-			return nil
+			return setup.NewInstall(operatingSystem, &textReporter{output: output}).Execute()
 		},
 	}
 }

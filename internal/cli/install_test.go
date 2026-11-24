@@ -13,7 +13,7 @@ import (
 
 const successfulInstallOutput = "Detecting operating system...\n" +
 	"Installing required packages...\n" +
-	"Required packages are ready.\n"
+	"Installing required packages: done\n"
 
 type commandResult struct {
 	output      string
@@ -79,7 +79,7 @@ func TestInstallCommand(test *testing.T) {
 			installError:     installError,
 			wantCalls:        [][]string{{"dnsmasq", "mkcert"}},
 			wantOutput:       "Detecting operating system...\nInstalling required packages...\n",
-			wantErrorMessage: "failed to install required packages: install failed",
+			wantErrorMessage: "install required packages: install failed",
 		},
 	}
 
@@ -128,7 +128,7 @@ func TestInstallCommand(test *testing.T) {
 
 		result := executeCommand(detectWith(packageManager), "install")
 
-		wantErrorOutput := "Error: failed to install required packages: install failed\n"
+		wantErrorOutput := "Error: install required packages: install failed\n"
 		if result.errorOutput != wantErrorOutput {
 			test.Errorf("error output = %q, want %q", result.errorOutput, wantErrorOutput)
 		}
