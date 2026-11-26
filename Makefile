@@ -5,7 +5,10 @@ LINUX_ARCHITECTURE ?= arm64
 LINUX_BINARY := $(BIN_DIRECTORY)/$(BINARY)-linux-$(LINUX_ARCHITECTURE)
 MACHINES ?= debian fedora arch ubuntu
 
-.PHONY: build linux run-linux test vet fmt check clean
+.PHONY: run build linux run-linux test vet fmt check clean
+
+run:
+	go run $(PACKAGE) $(ARGS)
 
 build:
 	go build -o $(BIN_DIRECTORY)/$(BINARY) $(PACKAGE)
