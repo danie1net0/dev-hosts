@@ -6,19 +6,14 @@ import (
 	"strings"
 	"testing"
 
+	"gitlab.com/danie1net0/dev-hosts/internal/frankenphp"
 	"gitlab.com/danie1net0/dev-hosts/internal/packagemanager/packagemanagertest"
 	"gitlab.com/danie1net0/dev-hosts/internal/system"
 )
 
 func TestRootCommand(test *testing.T) {
 	test.Run("shows help without detecting operating system", func(test *testing.T) {
-		detect := func() (*system.OperatingSystem, error) {
-			test.Error("detect called, want not called")
-
-			return nil, nil
-		}
-
-		result := executeCommand(detect)
+		result := executeCommand(unusedDependencies(test))
 
 		if result.err != nil {
 			test.Errorf("error = %v, want nil", result.err)
@@ -34,13 +29,7 @@ func TestRootCommand(test *testing.T) {
 	})
 
 	test.Run("returns error for unknown command", func(test *testing.T) {
-		detect := func() (*system.OperatingSystem, error) {
-			test.Error("detect called, want not called")
-
-			return nil, nil
-		}
-
-		result := executeCommand(detect, "publish")
+		result := executeCommand(unusedDependencies(test), "publish")
 
 		wantErrorMessage := `unknown command "publish" for "devhosts"`
 		if errorMessage(result.err) != wantErrorMessage {
@@ -50,10 +39,12 @@ func TestRootCommand(test *testing.T) {
 }
 
 func TestRun(test *testing.T) {
-	test.Run("returns zero and uses given detect when command succeeds", func(test *testing.T) {
+	test.Run("returns zero and uses given dependencies when command succeeds", func(test *testing.T) {
 		packageManager := &packagemanagertest.Fake{}
+		webServer := &fakeWebServer{}
+		operatingSystem := system.NewOperatingSystem(system.Darwin, packageManager)
 
-		exitCode := run(detectWith(packageManager), []string{"install"})
+		exitCode := run(dependenciesWith(operatingSystem, webServer), []string{"install"})
 
 		if exitCode != 0 {
 			test.Errorf("exit code = %d, want 0", exitCode)
@@ -63,14 +54,19 @@ func TestRun(test *testing.T) {
 		if !reflect.DeepEqual(packageManager.Calls, wantCalls) {
 			test.Errorf("Install calls = %v, want %v", packageManager.Calls, wantCalls)
 		}
+
+		if webServer.calls != 1 {
+			test.Errorf("web server Install calls = %d, want 1", webServer.calls)
+		}
 	})
 
 	test.Run("returns one when command fails", func(test *testing.T) {
-		detect := func() (*system.OperatingSystem, error) {
+		dependencies := unusedDependencies(test)
+		dependencies.detect = func() (*system.OperatingSystem, error) {
 			return nil, errors.New("windows is not supported yet")
 		}
 
-		exitCode := run(detect, []string{"install"})
+		exitCode := run(dependencies, []string{"install"})
 
 		if exitCode != 1 {
 			test.Errorf("exit code = %d, want 1", exitCode)
@@ -78,16 +74,49 @@ func TestRun(test *testing.T) {
 	})
 
 	test.Run("returns one for unknown command", func(test *testing.T) {
-		detect := func() (*system.OperatingSystem, error) {
-			test.Error("detect called, want not called")
-
-			return nil, nil
-		}
-
-		exitCode := run(detect, []string{"publish"})
+		exitCode := run(unusedDependencies(test), []string{"publish"})
 
 		if exitCode != 1 {
 			test.Errorf("exit code = %d, want 1", exitCode)
+		}
+	})
+}
+
+func TestBuildDependencies(test *testing.T) {
+	test.Run("detects operating system with system detect", func(test *testing.T) {
+		dependencies := buildDependencies()
+
+		got := reflect.ValueOf(dependencies.detect).Pointer()
+		want := reflect.ValueOf(system.Detect).Pointer()
+		if got != want {
+			test.Error("detect is not system.Detect")
+		}
+	})
+
+	test.Run("creates frankenphp binary as web server", func(test *testing.T) {
+		test.Setenv("HOME", test.TempDir())
+		test.Setenv("XDG_CONFIG_HOME", "")
+
+		webServer, err := buildDependencies().newWebServer()
+
+		if err != nil {
+			test.Fatalf("error = %v, want nil", err)
+		}
+
+		_, isBinary := webServer.(*frankenphp.Binary)
+		if !isBinary {
+			test.Errorf("web server = %T, want *frankenphp.Binary", webServer)
+		}
+	})
+
+	test.Run("returns frankenphp error when user config directory is unknown", func(test *testing.T) {
+		test.Setenv("HOME", "")
+		test.Setenv("XDG_CONFIG_HOME", "")
+
+		_, err := buildDependencies().newWebServer()
+
+		if err == nil {
+			test.Error("error = nil, want user config directory error")
 		}
 	})
 }

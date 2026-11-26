@@ -5,15 +5,14 @@ import (
 
 	"github.com/spf13/cobra"
 	"gitlab.com/danie1net0/dev-hosts/internal/setup"
-	"gitlab.com/danie1net0/dev-hosts/internal/system"
 )
 
-func newInstallCommand(detect func() (*system.OperatingSystem, error)) *cobra.Command {
+func newInstallCommand(dependencies commandDependencies) *cobra.Command {
 	return &cobra.Command{
 		Use:   "install",
 		Short: "Install the tools devhosts needs to serve apps",
 		Long: `install detects your operating system and installs the tools devhosts
-needs to serve apps on local domains: dnsmasq and mkcert.
+needs to serve apps on local domains: dnsmasq, mkcert and frankenphp.
 
 Packages are installed with your system package manager, brew on macOS
 and apt on Debian-based distributions. On Linux you may be asked for your
@@ -25,12 +24,17 @@ safe to run install again.`,
 
 			fmt.Fprintln(output, "Detecting operating system...")
 
-			operatingSystem, err := detect()
+			operatingSystem, err := dependencies.detect()
 			if err != nil {
 				return err
 			}
 
-			return setup.NewInstall(operatingSystem, &textReporter{output: output}).Execute()
+			webServer, err := dependencies.newWebServer()
+			if err != nil {
+				return err
+			}
+
+			return setup.NewInstall(operatingSystem, &textReporter{output: output}, webServer).Execute()
 		},
 	}
 }

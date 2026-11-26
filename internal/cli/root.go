@@ -4,10 +4,17 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+	"gitlab.com/danie1net0/dev-hosts/internal/frankenphp"
+	"gitlab.com/danie1net0/dev-hosts/internal/setup"
 	"gitlab.com/danie1net0/dev-hosts/internal/system"
 )
 
-func newRootCommand(detect func() (*system.OperatingSystem, error)) *cobra.Command {
+type commandDependencies struct {
+	detect       func() (*system.OperatingSystem, error)
+	newWebServer func() (setup.WebServer, error)
+}
+
+func newRootCommand(dependencies commandDependencies) *cobra.Command {
 	rootCommand := &cobra.Command{
 		Use:   "devhosts",
 		Short: "Publish apps on local domains with HTTPS",
@@ -21,17 +28,17 @@ one command publishes an app, another one removes it.`,
 		SilenceUsage: true,
 	}
 
-	rootCommand.AddCommand(newInstallCommand(detect))
+	rootCommand.AddCommand(newInstallCommand(dependencies))
 
 	return rootCommand
 }
 
 func Execute() {
-	os.Exit(run(system.Detect, os.Args[1:]))
+	os.Exit(run(buildDependencies(), os.Args[1:]))
 }
 
-func run(detect func() (*system.OperatingSystem, error), arguments []string) int {
-	command := newRootCommand(detect)
+func run(dependencies commandDependencies, arguments []string) int {
+	command := newRootCommand(dependencies)
 	command.SetArgs(arguments)
 
 	err := command.Execute()
@@ -40,4 +47,13 @@ func run(detect func() (*system.OperatingSystem, error), arguments []string) int
 	}
 
 	return 0
+}
+
+func buildDependencies() commandDependencies {
+	return commandDependencies{
+		detect: system.Detect,
+		newWebServer: func() (setup.WebServer, error) {
+			return frankenphp.Default()
+		},
+	}
 }
