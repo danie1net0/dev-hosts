@@ -9,7 +9,7 @@ type Brew interface {
 	InstallWithoutLink(packages ...string) error
 }
 
-type Formula struct {
+type Darwin struct {
 	brew Brew
 }
 
@@ -18,30 +18,26 @@ const (
 	frankenphpFormula = "dunglas/frankenphp/frankenphp"
 )
 
-func NewFormula(brew Brew) *Formula {
-	return &Formula{
+func NewDarwin(brew Brew) *Darwin {
+	return &Darwin{
 		brew: brew,
 	}
 }
 
-func (formula *Formula) IsInstalled() bool {
-	return formula.brew.IsInstalled(frankenphpFormula)
-}
-
-func (formula *Formula) Install() error {
-	if formula.IsInstalled() {
+func (darwin *Darwin) Install() error {
+	if darwin.brew.IsInstalled(frankenphpFormula) {
 		return nil
 	}
 
-	err := formula.brew.Trust(phpZTSFormula, frankenphpFormula)
+	err := darwin.brew.Trust(phpZTSFormula, frankenphpFormula)
 	if err != nil {
 		return fmt.Errorf("trust formulas: %w", err)
 	}
 
-	err = formula.brew.InstallWithoutLink(phpZTSFormula)
+	err = darwin.brew.InstallWithoutLink(phpZTSFormula)
 	if err != nil {
 		return fmt.Errorf("install php-zts: %w", err)
 	}
 
-	return formula.brew.Install(frankenphpFormula)
+	return darwin.brew.Install(frankenphpFormula)
 }

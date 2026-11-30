@@ -58,14 +58,14 @@ func buildDependencies() commandDependencies {
 		newServices: func(operatingSystem *system.OperatingSystem) (setup.Services, error) {
 			if operatingSystem.Family == system.Darwin {
 				return setup.Services{
-					WebServer: frankenphp.NewFormula(packagemanager.NewBrew()),
+					WebServer: frankenphp.NewDarwin(packagemanager.NewBrew()),
 					DNSMasq:   dnsmasq.NewDarwin(),
 				}, nil
 			}
 
 			if operatingSystem.Family == system.Debian {
 				return setup.Services{
-					WebServer: frankenphp.NewPackage(packagemanager.NewApt()),
+					WebServer: frankenphp.NewDebian(packagemanager.NewApt()),
 					DNSMasq:   dnsmasq.NewDebian(),
 				}, nil
 			}

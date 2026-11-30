@@ -12,7 +12,7 @@ type Apt interface {
 	AddRepository(repository packagemanager.Repository) error
 }
 
-type Package struct {
+type Debian struct {
 	apt Apt
 }
 
@@ -23,14 +23,14 @@ const (
 	repositoryKeyURL  = repositoryURL + "/repository.key"
 )
 
-func NewPackage(apt Apt) *Package {
-	return &Package{
+func NewDebian(apt Apt) *Debian {
+	return &Debian{
 		apt: apt,
 	}
 }
 
-func (aptPackage *Package) Install() error {
-	if aptPackage.apt.IsInstalled(frankenphpPackage) {
+func (debian *Debian) Install() error {
+	if debian.apt.IsInstalled(frankenphpPackage) {
 		return nil
 	}
 
@@ -42,10 +42,10 @@ func (aptPackage *Package) Install() error {
 		Component: "main",
 	}
 
-	err := aptPackage.apt.AddRepository(frankenphpRepository)
+	err := debian.apt.AddRepository(frankenphpRepository)
 	if err != nil {
 		return fmt.Errorf("add static php repository: %w", err)
 	}
 
-	return aptPackage.apt.Install(frankenphpPackage)
+	return debian.apt.Install(frankenphpPackage)
 }

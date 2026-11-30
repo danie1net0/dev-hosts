@@ -38,7 +38,7 @@ func (apt *fakeApt) Install(packages ...string) error {
 	return apt.installError
 }
 
-func TestPackageInstall(test *testing.T) {
+func TestDebianInstall(test *testing.T) {
 	addRepositoryError := errors.New("repository failed")
 	installError := errors.New("frankenphp failed")
 
@@ -81,7 +81,7 @@ func TestPackageInstall(test *testing.T) {
 
 	for _, testCase := range testCases {
 		test.Run(testCase.name, func(test *testing.T) {
-			err := NewPackage(testCase.apt).Install()
+			err := NewDebian(testCase.apt).Install()
 
 			if !errors.Is(err, testCase.wantError) {
 				test.Errorf("error = %v, want %v", err, testCase.wantError)
@@ -100,7 +100,7 @@ func TestPackageInstall(test *testing.T) {
 	test.Run("uses php 8.6 static php repository", func(test *testing.T) {
 		apt := &fakeApt{}
 
-		err := NewPackage(apt).Install()
+		err := NewDebian(apt).Install()
 
 		if err != nil {
 			test.Fatalf("error = %v, want nil", err)

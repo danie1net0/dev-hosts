@@ -51,34 +51,7 @@ func errorMessage(err error) string {
 	return err.Error()
 }
 
-func TestFormulaIsInstalled(test *testing.T) {
-	testCases := []struct {
-		name      string
-		installed bool
-	}{
-		{name: "returns true when frankenphp formula is installed", installed: true},
-		{name: "returns false when frankenphp formula is missing", installed: false},
-	}
-
-	for _, testCase := range testCases {
-		test.Run(testCase.name, func(test *testing.T) {
-			brew := &fakeBrew{installed: testCase.installed}
-
-			got := NewFormula(brew).IsInstalled()
-
-			if got != testCase.installed {
-				test.Errorf("IsInstalled() = %v, want %v", got, testCase.installed)
-			}
-
-			wantCalls := []string{"is installed: dunglas/frankenphp/frankenphp"}
-			if !reflect.DeepEqual(brew.calls, wantCalls) {
-				test.Errorf("calls = %q, want %q", brew.calls, wantCalls)
-			}
-		})
-	}
-}
-
-func TestFormulaInstall(test *testing.T) {
+func TestDarwinInstall(test *testing.T) {
 	trustError := errors.New("trust failed")
 	installWithoutLinkError := errors.New("php-zts failed")
 	installError := errors.New("frankenphp failed")
@@ -130,7 +103,7 @@ func TestFormulaInstall(test *testing.T) {
 
 	for _, testCase := range testCases {
 		test.Run(testCase.name, func(test *testing.T) {
-			err := NewFormula(testCase.brew).Install()
+			err := NewDarwin(testCase.brew).Install()
 
 			if !errors.Is(err, testCase.wantError) {
 				test.Errorf("error = %v, want %v", err, testCase.wantError)

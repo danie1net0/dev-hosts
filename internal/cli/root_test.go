@@ -101,7 +101,7 @@ func TestBuildDependencies(test *testing.T) {
 		}
 	})
 
-	test.Run("creates homebrew services on macos", func(test *testing.T) {
+	test.Run("creates darwin services on macos", func(test *testing.T) {
 		operatingSystem := system.NewOperatingSystem(system.Darwin, &packagemanagertest.Fake{})
 
 		services, err := buildDependencies().newServices(operatingSystem)
@@ -110,18 +110,18 @@ func TestBuildDependencies(test *testing.T) {
 			test.Fatalf("error = %v, want nil", err)
 		}
 
-		_, isFormula := services.WebServer.(*frankenphp.Formula)
-		if !isFormula {
-			test.Errorf("web server = %T, want *frankenphp.Formula", services.WebServer)
+		_, isFrankenPHPDarwin := services.WebServer.(*frankenphp.Darwin)
+		if !isFrankenPHPDarwin {
+			test.Errorf("web server = %T, want *frankenphp.Darwin", services.WebServer)
 		}
 
-		_, isDarwin := services.DNSMasq.(*dnsmasq.Darwin)
-		if !isDarwin {
+		_, isDNSMasqDarwin := services.DNSMasq.(*dnsmasq.Darwin)
+		if !isDNSMasqDarwin {
 			test.Errorf("dnsmasq = %T, want *dnsmasq.Darwin", services.DNSMasq)
 		}
 	})
 
-	test.Run("creates apt services on debian", func(test *testing.T) {
+	test.Run("creates debian services on debian", func(test *testing.T) {
 		operatingSystem := system.NewOperatingSystem(system.Debian, &packagemanagertest.Fake{})
 
 		services, err := buildDependencies().newServices(operatingSystem)
@@ -130,13 +130,13 @@ func TestBuildDependencies(test *testing.T) {
 			test.Fatalf("error = %v, want nil", err)
 		}
 
-		_, isPackage := services.WebServer.(*frankenphp.Package)
-		if !isPackage {
-			test.Errorf("web server = %T, want *frankenphp.Package", services.WebServer)
+		_, isFrankenPHPDebian := services.WebServer.(*frankenphp.Debian)
+		if !isFrankenPHPDebian {
+			test.Errorf("web server = %T, want *frankenphp.Debian", services.WebServer)
 		}
 
-		_, isDebian := services.DNSMasq.(*dnsmasq.Debian)
-		if !isDebian {
+		_, isDNSMasqDebian := services.DNSMasq.(*dnsmasq.Debian)
+		if !isDNSMasqDebian {
 			test.Errorf("dnsmasq = %T, want *dnsmasq.Debian", services.DNSMasq)
 		}
 	})
