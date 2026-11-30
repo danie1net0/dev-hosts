@@ -20,6 +20,9 @@ const packagesOutput = "Installing required packages...\n" +
 const frankenPHPOutput = "Installing FrankenPHP...\n" +
 	"Installing FrankenPHP: done\n"
 
+const dnsMasqOutput = "Setting up DNSMasq...\n" +
+	"Setting up DNSMasq: done\n"
+
 type commandResult struct {
 	output      string
 	errorOutput string
@@ -35,6 +38,17 @@ func (webServer *fakeWebServer) Install() error {
 	webServer.calls++
 
 	return webServer.installError
+}
+
+type fakeDNSMasq struct {
+	configureError error
+	calls          int
+}
+
+func (dnsMasq *fakeDNSMasq) Configure() error {
+	dnsMasq.calls++
+
+	return dnsMasq.configureError
 }
 
 func executeCommand(dependencies commandDependencies, arguments ...string) commandResult {
@@ -55,13 +69,20 @@ func executeCommand(dependencies commandDependencies, arguments ...string) comma
 	}
 }
 
-func dependenciesWith(operatingSystem *system.OperatingSystem, webServer *fakeWebServer) commandDependencies {
+func fakeServices() setup.Services {
+	return setup.Services{
+		WebServer: &fakeWebServer{},
+		DNSMasq:   &fakeDNSMasq{},
+	}
+}
+
+func dependenciesWith(operatingSystem *system.OperatingSystem, services setup.Services) commandDependencies {
 	return commandDependencies{
 		detect: func() (*system.OperatingSystem, error) {
 			return operatingSystem, nil
 		},
-		newWebServer: func(*system.OperatingSystem) (setup.WebServer, error) {
-			return webServer, nil
+		newServices: func(*system.OperatingSystem) (setup.Services, error) {
+			return services, nil
 		},
 	}
 }
@@ -77,10 +98,10 @@ func unusedDependencies(test *testing.T) commandDependencies {
 
 			return nil, nil
 		},
-		newWebServer: func(*system.OperatingSystem) (setup.WebServer, error) {
-			test.Error("newWebServer called, want not called")
+		newServices: func(*system.OperatingSystem) (setup.Services, error) {
+			test.Error("newServices called, want not called")
 
-			return nil, nil
+			return setup.Services{}, nil
 		},
 	}
 }
@@ -96,6 +117,7 @@ func errorMessage(err error) string {
 func TestInstallCommand(test *testing.T) {
 	installError := errors.New("install failed")
 	webServerError := errors.New("download failed")
+	dnsMasqError := errors.New("restart failed")
 
 	testCases := []struct {
 		name               string
@@ -103,34 +125,39 @@ func TestInstallCommand(test *testing.T) {
 		installed          map[string]bool
 		installError       error
 		webServerError     error
+		dnsMasqError       error
 		wantCalls          [][]string
 		wantWebServerCalls int
+		wantDNSMasqCalls   int
 		wantOutput         string
 		wantErrorMessage   string
 	}{
 		{
-			name:               "installs missing required packages and frankenphp on debian",
+			name:               "runs every step on debian",
 			family:             system.Debian,
 			wantCalls:          [][]string{{"dnsmasq", "mkcert"}},
 			wantWebServerCalls: 1,
-			wantOutput:         detectingOutput + packagesOutput + frankenPHPOutput,
+			wantDNSMasqCalls:   1,
+			wantOutput:         detectingOutput + packagesOutput + frankenPHPOutput + dnsMasqOutput,
 		},
 		{
-			name:               "installs missing required packages and frankenphp on macos",
+			name:               "runs every step on macos",
 			family:             system.Darwin,
 			wantCalls:          [][]string{{"dnsmasq", "mkcert"}},
 			wantWebServerCalls: 1,
-			wantOutput:         detectingOutput + packagesOutput + frankenPHPOutput,
+			wantDNSMasqCalls:   1,
+			wantOutput:         detectingOutput + packagesOutput + frankenPHPOutput + dnsMasqOutput,
 		},
 		{
 			name:               "skips required packages already installed",
 			family:             system.Debian,
 			installed:          map[string]bool{"dnsmasq": true, "mkcert": true},
 			wantWebServerCalls: 1,
-			wantOutput:         detectingOutput + packagesOutput + frankenPHPOutput,
+			wantDNSMasqCalls:   1,
+			wantOutput:         detectingOutput + packagesOutput + frankenPHPOutput + dnsMasqOutput,
 		},
 		{
-			name:             "returns install error with context without installing frankenphp",
+			name:             "returns install error with context without running next steps",
 			family:           system.Debian,
 			installError:     installError,
 			wantCalls:        [][]string{{"dnsmasq", "mkcert"}},
@@ -138,13 +165,23 @@ func TestInstallCommand(test *testing.T) {
 			wantErrorMessage: "install required packages: install failed",
 		},
 		{
-			name:               "returns frankenphp error with context",
+			name:               "returns frankenphp error with context without setting up dnsmasq",
 			family:             system.Debian,
 			webServerError:     webServerError,
 			wantCalls:          [][]string{{"dnsmasq", "mkcert"}},
 			wantWebServerCalls: 1,
 			wantOutput:         detectingOutput + packagesOutput + "Installing FrankenPHP...\n",
 			wantErrorMessage:   "install frankenphp: download failed",
+		},
+		{
+			name:               "returns dnsmasq error with context",
+			family:             system.Debian,
+			dnsMasqError:       dnsMasqError,
+			wantCalls:          [][]string{{"dnsmasq", "mkcert"}},
+			wantWebServerCalls: 1,
+			wantDNSMasqCalls:   1,
+			wantOutput:         detectingOutput + packagesOutput + frankenPHPOutput + "Setting up DNSMasq...\n",
+			wantErrorMessage:   "set up dnsmasq: restart failed",
 		},
 	}
 
@@ -156,8 +193,10 @@ func TestInstallCommand(test *testing.T) {
 			}
 			operatingSystem := system.NewOperatingSystem(testCase.family, packageManager)
 			webServer := &fakeWebServer{installError: testCase.webServerError}
+			dnsMasq := &fakeDNSMasq{configureError: testCase.dnsMasqError}
+			services := setup.Services{WebServer: webServer, DNSMasq: dnsMasq}
 
-			result := executeCommand(dependenciesWith(operatingSystem, webServer), "install")
+			result := executeCommand(dependenciesWith(operatingSystem, services), "install")
 
 			if errorMessage(result.err) != testCase.wantErrorMessage {
 				test.Errorf("error = %q, want %q", errorMessage(result.err), testCase.wantErrorMessage)
@@ -173,6 +212,10 @@ func TestInstallCommand(test *testing.T) {
 
 			if webServer.calls != testCase.wantWebServerCalls {
 				test.Errorf("web server Install calls = %d, want %d", webServer.calls, testCase.wantWebServerCalls)
+			}
+
+			if dnsMasq.calls != testCase.wantDNSMasqCalls {
+				test.Errorf("dnsmasq Configure calls = %d, want %d", dnsMasq.calls, testCase.wantDNSMasqCalls)
 			}
 		})
 	}
@@ -195,15 +238,15 @@ func TestInstallCommand(test *testing.T) {
 		}
 	})
 
-	test.Run("creates web server for detected operating system", func(test *testing.T) {
+	test.Run("creates services for detected operating system", func(test *testing.T) {
 		operatingSystem := debianWith(&packagemanagertest.Fake{})
-		dependencies := dependenciesWith(operatingSystem, &fakeWebServer{})
+		dependencies := dependenciesWith(operatingSystem, fakeServices())
 
 		var received *system.OperatingSystem
-		dependencies.newWebServer = func(detected *system.OperatingSystem) (setup.WebServer, error) {
+		dependencies.newServices = func(detected *system.OperatingSystem) (setup.Services, error) {
 			received = detected
 
-			return &fakeWebServer{}, nil
+			return fakeServices(), nil
 		}
 
 		result := executeCommand(dependencies, "install")
@@ -213,22 +256,22 @@ func TestInstallCommand(test *testing.T) {
 		}
 
 		if received != operatingSystem {
-			test.Errorf("newWebServer received %v, want %v", received, operatingSystem)
+			test.Errorf("newServices received %v, want %v", received, operatingSystem)
 		}
 	})
 
-	test.Run("returns web server creation error without installing", func(test *testing.T) {
-		webServerError := errors.New("unknown user config directory")
+	test.Run("returns services creation error without installing", func(test *testing.T) {
+		servicesError := errors.New("arch is not supported yet")
 		packageManager := &packagemanagertest.Fake{}
-		dependencies := dependenciesWith(debianWith(packageManager), nil)
-		dependencies.newWebServer = func(*system.OperatingSystem) (setup.WebServer, error) {
-			return nil, webServerError
+		dependencies := dependenciesWith(debianWith(packageManager), setup.Services{})
+		dependencies.newServices = func(*system.OperatingSystem) (setup.Services, error) {
+			return setup.Services{}, servicesError
 		}
 
 		result := executeCommand(dependencies, "install")
 
-		if !errors.Is(result.err, webServerError) {
-			test.Errorf("error = %v, want %v", result.err, webServerError)
+		if !errors.Is(result.err, servicesError) {
+			test.Errorf("error = %v, want %v", result.err, servicesError)
 		}
 
 		if result.output != detectingOutput {
@@ -243,7 +286,7 @@ func TestInstallCommand(test *testing.T) {
 	test.Run("prints error without usage when install fails", func(test *testing.T) {
 		packageManager := &packagemanagertest.Fake{InstallError: installError}
 
-		result := executeCommand(dependenciesWith(debianWith(packageManager), &fakeWebServer{}), "install")
+		result := executeCommand(dependenciesWith(debianWith(packageManager), fakeServices()), "install")
 
 		wantErrorOutput := "Error: install required packages: install failed\n"
 		if result.errorOutput != wantErrorOutput {
@@ -254,7 +297,7 @@ func TestInstallCommand(test *testing.T) {
 	test.Run("rejects extra arguments without installing", func(test *testing.T) {
 		packageManager := &packagemanagertest.Fake{}
 
-		result := executeCommand(dependenciesWith(debianWith(packageManager), &fakeWebServer{}), "install", "foo")
+		result := executeCommand(dependenciesWith(debianWith(packageManager), fakeServices()), "install", "foo")
 
 		wantErrorMessage := `unknown command "foo" for "devhosts install"`
 		if errorMessage(result.err) != wantErrorMessage {

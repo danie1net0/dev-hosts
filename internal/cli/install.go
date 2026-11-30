@@ -29,12 +29,12 @@ safe to run install again.`,
 				return err
 			}
 
-			webServer, err := dependencies.newWebServer(operatingSystem)
+			services, err := dependencies.newServices(operatingSystem)
 			if err != nil {
 				return err
 			}
 
-			return setup.NewInstall(operatingSystem, &textReporter{output: output}, webServer).Execute()
+			return setup.NewInstall(operatingSystem, &textReporter{output: output}, services).Execute()
 		},
 	}
 }

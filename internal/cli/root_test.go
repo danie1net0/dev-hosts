@@ -6,8 +6,10 @@ import (
 	"strings"
 	"testing"
 
+	"gitlab.com/danie1net0/dev-hosts/internal/dnsmasq"
 	"gitlab.com/danie1net0/dev-hosts/internal/frankenphp"
 	"gitlab.com/danie1net0/dev-hosts/internal/packagemanager/packagemanagertest"
+	"gitlab.com/danie1net0/dev-hosts/internal/setup"
 	"gitlab.com/danie1net0/dev-hosts/internal/system"
 )
 
@@ -42,9 +44,11 @@ func TestRun(test *testing.T) {
 	test.Run("returns zero and uses given dependencies when command succeeds", func(test *testing.T) {
 		packageManager := &packagemanagertest.Fake{}
 		webServer := &fakeWebServer{}
+		dnsMasq := &fakeDNSMasq{}
 		operatingSystem := system.NewOperatingSystem(system.Darwin, packageManager)
+		services := setup.Services{WebServer: webServer, DNSMasq: dnsMasq}
 
-		exitCode := run(dependenciesWith(operatingSystem, webServer), []string{"install"})
+		exitCode := run(dependenciesWith(operatingSystem, services), []string{"install"})
 
 		if exitCode != 0 {
 			test.Errorf("exit code = %d, want 0", exitCode)
@@ -57,6 +61,10 @@ func TestRun(test *testing.T) {
 
 		if webServer.calls != 1 {
 			test.Errorf("web server Install calls = %d, want 1", webServer.calls)
+		}
+
+		if dnsMasq.calls != 1 {
+			test.Errorf("dnsmasq Configure calls = %d, want 1", dnsMasq.calls)
 		}
 	})
 
@@ -93,33 +101,43 @@ func TestBuildDependencies(test *testing.T) {
 		}
 	})
 
-	test.Run("creates frankenphp formula as web server on macos", func(test *testing.T) {
+	test.Run("creates homebrew services on macos", func(test *testing.T) {
 		operatingSystem := system.NewOperatingSystem(system.Darwin, &packagemanagertest.Fake{})
 
-		webServer, err := buildDependencies().newWebServer(operatingSystem)
+		services, err := buildDependencies().newServices(operatingSystem)
 
 		if err != nil {
 			test.Fatalf("error = %v, want nil", err)
 		}
 
-		_, isFormula := webServer.(*frankenphp.Formula)
+		_, isFormula := services.WebServer.(*frankenphp.Formula)
 		if !isFormula {
-			test.Errorf("web server = %T, want *frankenphp.Formula", webServer)
+			test.Errorf("web server = %T, want *frankenphp.Formula", services.WebServer)
+		}
+
+		_, isDarwin := services.DNSMasq.(*dnsmasq.Darwin)
+		if !isDarwin {
+			test.Errorf("dnsmasq = %T, want *dnsmasq.Darwin", services.DNSMasq)
 		}
 	})
 
-	test.Run("creates frankenphp package as web server on debian", func(test *testing.T) {
+	test.Run("creates apt services on debian", func(test *testing.T) {
 		operatingSystem := system.NewOperatingSystem(system.Debian, &packagemanagertest.Fake{})
 
-		webServer, err := buildDependencies().newWebServer(operatingSystem)
+		services, err := buildDependencies().newServices(operatingSystem)
 
 		if err != nil {
 			test.Fatalf("error = %v, want nil", err)
 		}
 
-		_, isPackage := webServer.(*frankenphp.Package)
+		_, isPackage := services.WebServer.(*frankenphp.Package)
 		if !isPackage {
-			test.Errorf("web server = %T, want *frankenphp.Package", webServer)
+			test.Errorf("web server = %T, want *frankenphp.Package", services.WebServer)
+		}
+
+		_, isDebian := services.DNSMasq.(*dnsmasq.Debian)
+		if !isDebian {
+			test.Errorf("dnsmasq = %T, want *dnsmasq.Debian", services.DNSMasq)
 		}
 	})
 
@@ -128,13 +146,13 @@ func TestBuildDependencies(test *testing.T) {
 		test.Run("returns error for unsupported "+string(family), func(test *testing.T) {
 			operatingSystem := system.NewOperatingSystem(family, &packagemanagertest.Fake{})
 
-			webServer, err := buildDependencies().newWebServer(operatingSystem)
+			services, err := buildDependencies().newServices(operatingSystem)
 
-			if webServer != nil {
-				test.Errorf("web server = %T, want nil", webServer)
+			if services != (setup.Services{}) {
+				test.Errorf("services = %+v, want empty", services)
 			}
 
-			wantErrorMessage := "frankenphp is not supported on " + string(family)
+			wantErrorMessage := "services are not supported on " + string(family)
 			if errorMessage(err) != wantErrorMessage {
 				test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
 			}

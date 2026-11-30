@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+	"gitlab.com/danie1net0/dev-hosts/internal/dnsmasq"
 	"gitlab.com/danie1net0/dev-hosts/internal/frankenphp"
 	"gitlab.com/danie1net0/dev-hosts/internal/packagemanager"
 	"gitlab.com/danie1net0/dev-hosts/internal/setup"
@@ -12,8 +13,8 @@ import (
 )
 
 type commandDependencies struct {
-	detect       func() (*system.OperatingSystem, error)
-	newWebServer func(operatingSystem *system.OperatingSystem) (setup.WebServer, error)
+	detect      func() (*system.OperatingSystem, error)
+	newServices func(operatingSystem *system.OperatingSystem) (setup.Services, error)
 }
 
 func newRootCommand(dependencies commandDependencies) *cobra.Command {
@@ -54,16 +55,22 @@ func run(dependencies commandDependencies, arguments []string) int {
 func buildDependencies() commandDependencies {
 	return commandDependencies{
 		detect: system.Detect,
-		newWebServer: func(operatingSystem *system.OperatingSystem) (setup.WebServer, error) {
+		newServices: func(operatingSystem *system.OperatingSystem) (setup.Services, error) {
 			if operatingSystem.Family == system.Darwin {
-				return frankenphp.NewFormula(packagemanager.NewBrew()), nil
+				return setup.Services{
+					WebServer: frankenphp.NewFormula(packagemanager.NewBrew()),
+					DNSMasq:   dnsmasq.NewDarwin(),
+				}, nil
 			}
 
 			if operatingSystem.Family == system.Debian {
-				return frankenphp.NewPackage(packagemanager.NewApt()), nil
+				return setup.Services{
+					WebServer: frankenphp.NewPackage(packagemanager.NewApt()),
+					DNSMasq:   dnsmasq.NewDebian(),
+				}, nil
 			}
 
-			return nil, fmt.Errorf("frankenphp is not supported on %s", operatingSystem.Family)
+			return setup.Services{}, fmt.Errorf("services are not supported on %s", operatingSystem.Family)
 		},
 	}
 }

@@ -10,10 +10,19 @@ type WebServer interface {
 	Install() error
 }
 
+type DNSMasq interface {
+	Configure() error
+}
+
+type Services struct {
+	WebServer WebServer
+	DNSMasq   DNSMasq
+}
+
 type Install struct {
 	operatingSystem *system.OperatingSystem
 	reporter        Reporter
-	webServer       WebServer
+	services        Services
 }
 
 type step struct {
@@ -22,11 +31,11 @@ type step struct {
 	run              func() error
 }
 
-func NewInstall(operatingSystem *system.OperatingSystem, reporter Reporter, webServer WebServer) *Install {
+func NewInstall(operatingSystem *system.OperatingSystem, reporter Reporter, services Services) *Install {
 	return &Install{
 		operatingSystem: operatingSystem,
 		reporter:        reporter,
-		webServer:       webServer,
+		services:        services,
 	}
 }
 
@@ -40,7 +49,12 @@ func (install *Install) Execute() error {
 		{
 			description:      "Installing FrankenPHP",
 			errorDescription: "install frankenphp",
-			run:              install.webServer.Install,
+			run:              install.services.WebServer.Install,
+		},
+		{
+			description:      "Setting up DNSMasq",
+			errorDescription: "set up dnsmasq",
+			run:              install.services.DNSMasq.Configure,
 		},
 	}
 
