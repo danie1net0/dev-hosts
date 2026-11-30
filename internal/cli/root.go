@@ -5,6 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"gitlab.com/danie1net0/dev-hosts/internal/frankenphp"
+	"gitlab.com/danie1net0/dev-hosts/internal/packagemanager"
 	"gitlab.com/danie1net0/dev-hosts/internal/setup"
 	"gitlab.com/danie1net0/dev-hosts/internal/system"
 )
@@ -53,7 +54,7 @@ func buildDependencies() commandDependencies {
 	return commandDependencies{
 		detect: system.Detect,
 		newWebServer: func() (setup.WebServer, error) {
-			return frankenphp.Default()
+			return frankenphp.NewFormula(packagemanager.NewBrew()), nil
 		},
 	}
 }

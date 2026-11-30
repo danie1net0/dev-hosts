@@ -93,30 +93,16 @@ func TestBuildDependencies(test *testing.T) {
 		}
 	})
 
-	test.Run("creates frankenphp binary as web server", func(test *testing.T) {
-		test.Setenv("HOME", test.TempDir())
-		test.Setenv("XDG_CONFIG_HOME", "")
-
+	test.Run("creates frankenphp formula as web server", func(test *testing.T) {
 		webServer, err := buildDependencies().newWebServer()
 
 		if err != nil {
 			test.Fatalf("error = %v, want nil", err)
 		}
 
-		_, isBinary := webServer.(*frankenphp.Binary)
-		if !isBinary {
-			test.Errorf("web server = %T, want *frankenphp.Binary", webServer)
-		}
-	})
-
-	test.Run("returns frankenphp error when user config directory is unknown", func(test *testing.T) {
-		test.Setenv("HOME", "")
-		test.Setenv("XDG_CONFIG_HOME", "")
-
-		_, err := buildDependencies().newWebServer()
-
-		if err == nil {
-			test.Error("error = nil, want user config directory error")
+		_, isFormula := webServer.(*frankenphp.Formula)
+		if !isFormula {
+			test.Errorf("web server = %T, want *frankenphp.Formula", webServer)
 		}
 	})
 }
