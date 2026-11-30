@@ -29,7 +29,7 @@ safe to run install again.`,
 				return err
 			}
 
-			webServer, err := dependencies.newWebServer()
+			webServer, err := dependencies.newWebServer(operatingSystem)
 			if err != nil {
 				return err
 			}

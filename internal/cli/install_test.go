@@ -60,7 +60,7 @@ func dependenciesWith(operatingSystem *system.OperatingSystem, webServer *fakeWe
 		detect: func() (*system.OperatingSystem, error) {
 			return operatingSystem, nil
 		},
-		newWebServer: func() (setup.WebServer, error) {
+		newWebServer: func(*system.OperatingSystem) (setup.WebServer, error) {
 			return webServer, nil
 		},
 	}
@@ -77,7 +77,7 @@ func unusedDependencies(test *testing.T) commandDependencies {
 
 			return nil, nil
 		},
-		newWebServer: func() (setup.WebServer, error) {
+		newWebServer: func(*system.OperatingSystem) (setup.WebServer, error) {
 			test.Error("newWebServer called, want not called")
 
 			return nil, nil
@@ -109,19 +109,28 @@ func TestInstallCommand(test *testing.T) {
 		wantErrorMessage   string
 	}{
 		{
-			name:       "installs missing required packages on debian",
-			family:     system.Debian,
-			wantCalls:  [][]string{{"dnsmasq", "mkcert"}},
-			wantOutput: detectingOutput + packagesOutput,
+			name:               "installs missing required packages and frankenphp on debian",
+			family:             system.Debian,
+			wantCalls:          [][]string{{"dnsmasq", "mkcert"}},
+			wantWebServerCalls: 1,
+			wantOutput:         detectingOutput + packagesOutput + frankenPHPOutput,
 		},
 		{
-			name:       "skips required packages already installed",
-			family:     system.Debian,
-			installed:  map[string]bool{"dnsmasq": true, "mkcert": true},
-			wantOutput: detectingOutput + packagesOutput,
+			name:               "installs missing required packages and frankenphp on macos",
+			family:             system.Darwin,
+			wantCalls:          [][]string{{"dnsmasq", "mkcert"}},
+			wantWebServerCalls: 1,
+			wantOutput:         detectingOutput + packagesOutput + frankenPHPOutput,
 		},
 		{
-			name:             "returns install error with context",
+			name:               "skips required packages already installed",
+			family:             system.Debian,
+			installed:          map[string]bool{"dnsmasq": true, "mkcert": true},
+			wantWebServerCalls: 1,
+			wantOutput:         detectingOutput + packagesOutput + frankenPHPOutput,
+		},
+		{
+			name:             "returns install error with context without installing frankenphp",
 			family:           system.Debian,
 			installError:     installError,
 			wantCalls:        [][]string{{"dnsmasq", "mkcert"}},
@@ -129,15 +138,8 @@ func TestInstallCommand(test *testing.T) {
 			wantErrorMessage: "install required packages: install failed",
 		},
 		{
-			name:               "installs required packages and frankenphp on macos",
-			family:             system.Darwin,
-			wantCalls:          [][]string{{"dnsmasq", "mkcert"}},
-			wantWebServerCalls: 1,
-			wantOutput:         detectingOutput + packagesOutput + frankenPHPOutput,
-		},
-		{
-			name:               "returns frankenphp error with context on macos",
-			family:             system.Darwin,
+			name:               "returns frankenphp error with context",
+			family:             system.Debian,
 			webServerError:     webServerError,
 			wantCalls:          [][]string{{"dnsmasq", "mkcert"}},
 			wantWebServerCalls: 1,
@@ -193,11 +195,33 @@ func TestInstallCommand(test *testing.T) {
 		}
 	})
 
+	test.Run("creates web server for detected operating system", func(test *testing.T) {
+		operatingSystem := debianWith(&packagemanagertest.Fake{})
+		dependencies := dependenciesWith(operatingSystem, &fakeWebServer{})
+
+		var received *system.OperatingSystem
+		dependencies.newWebServer = func(detected *system.OperatingSystem) (setup.WebServer, error) {
+			received = detected
+
+			return &fakeWebServer{}, nil
+		}
+
+		result := executeCommand(dependencies, "install")
+
+		if result.err != nil {
+			test.Fatalf("error = %v, want nil", result.err)
+		}
+
+		if received != operatingSystem {
+			test.Errorf("newWebServer received %v, want %v", received, operatingSystem)
+		}
+	})
+
 	test.Run("returns web server creation error without installing", func(test *testing.T) {
 		webServerError := errors.New("unknown user config directory")
 		packageManager := &packagemanagertest.Fake{}
 		dependencies := dependenciesWith(debianWith(packageManager), nil)
-		dependencies.newWebServer = func() (setup.WebServer, error) {
+		dependencies.newWebServer = func(*system.OperatingSystem) (setup.WebServer, error) {
 			return nil, webServerError
 		}
 

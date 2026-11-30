@@ -37,14 +37,11 @@ func (install *Install) Execute() error {
 			errorDescription: "install required packages",
 			run:              install.installPackages,
 		},
-	}
-
-	if install.operatingSystem.Family == system.Darwin {
-		steps = append(steps, step{
+		{
 			description:      "Installing FrankenPHP",
 			errorDescription: "install frankenphp",
 			run:              install.webServer.Install,
-		})
+		},
 	}
 
 	for _, step := range steps {

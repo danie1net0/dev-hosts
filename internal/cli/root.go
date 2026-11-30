@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -12,7 +13,7 @@ import (
 
 type commandDependencies struct {
 	detect       func() (*system.OperatingSystem, error)
-	newWebServer func() (setup.WebServer, error)
+	newWebServer func(operatingSystem *system.OperatingSystem) (setup.WebServer, error)
 }
 
 func newRootCommand(dependencies commandDependencies) *cobra.Command {
@@ -53,8 +54,16 @@ func run(dependencies commandDependencies, arguments []string) int {
 func buildDependencies() commandDependencies {
 	return commandDependencies{
 		detect: system.Detect,
-		newWebServer: func() (setup.WebServer, error) {
-			return frankenphp.NewFormula(packagemanager.NewBrew()), nil
+		newWebServer: func(operatingSystem *system.OperatingSystem) (setup.WebServer, error) {
+			if operatingSystem.Family == system.Darwin {
+				return frankenphp.NewFormula(packagemanager.NewBrew()), nil
+			}
+
+			if operatingSystem.Family == system.Debian {
+				return frankenphp.NewPackage(packagemanager.NewApt()), nil
+			}
+
+			return nil, fmt.Errorf("frankenphp is not supported on %s", operatingSystem.Family)
 		},
 	}
 }

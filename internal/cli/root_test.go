@@ -93,8 +93,10 @@ func TestBuildDependencies(test *testing.T) {
 		}
 	})
 
-	test.Run("creates frankenphp formula as web server", func(test *testing.T) {
-		webServer, err := buildDependencies().newWebServer()
+	test.Run("creates frankenphp formula as web server on macos", func(test *testing.T) {
+		operatingSystem := system.NewOperatingSystem(system.Darwin, &packagemanagertest.Fake{})
+
+		webServer, err := buildDependencies().newWebServer(operatingSystem)
 
 		if err != nil {
 			test.Fatalf("error = %v, want nil", err)
@@ -105,4 +107,37 @@ func TestBuildDependencies(test *testing.T) {
 			test.Errorf("web server = %T, want *frankenphp.Formula", webServer)
 		}
 	})
+
+	test.Run("creates frankenphp package as web server on debian", func(test *testing.T) {
+		operatingSystem := system.NewOperatingSystem(system.Debian, &packagemanagertest.Fake{})
+
+		webServer, err := buildDependencies().newWebServer(operatingSystem)
+
+		if err != nil {
+			test.Fatalf("error = %v, want nil", err)
+		}
+
+		_, isPackage := webServer.(*frankenphp.Package)
+		if !isPackage {
+			test.Errorf("web server = %T, want *frankenphp.Package", webServer)
+		}
+	})
+
+	unsupportedFamilies := []system.Family{system.Arch, system.Fedora}
+	for _, family := range unsupportedFamilies {
+		test.Run("returns error for unsupported "+string(family), func(test *testing.T) {
+			operatingSystem := system.NewOperatingSystem(family, &packagemanagertest.Fake{})
+
+			webServer, err := buildDependencies().newWebServer(operatingSystem)
+
+			if webServer != nil {
+				test.Errorf("web server = %T, want nil", webServer)
+			}
+
+			wantErrorMessage := "frankenphp is not supported on " + string(family)
+			if errorMessage(err) != wantErrorMessage {
+				test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
+			}
+		})
+	}
 }
