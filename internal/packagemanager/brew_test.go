@@ -52,6 +52,68 @@ func TestBrewInstall(test *testing.T) {
 	})
 }
 
+func TestBrewInstallWithoutLink(test *testing.T) {
+	test.Run("runs brew install with skip link and every package", func(test *testing.T) {
+		logPath := installFakeCommand(test, "brew", 0)
+
+		if err := NewBrew().InstallWithoutLink("php-zts", "caddy"); err != nil {
+			test.Fatalf("unexpected error: %v", err)
+		}
+
+		if got, want := readCalls(test, logPath), []string{"install --skip-link php-zts caddy"}; !reflect.DeepEqual(got, want) {
+			test.Errorf("brew calls = %v, want %v", got, want)
+		}
+	})
+
+	test.Run("returns exit error when brew fails", func(test *testing.T) {
+		installFakeCommand(test, "brew", 1)
+
+		var exitError *exec.ExitError
+		if err := NewBrew().InstallWithoutLink("php-zts"); !errors.As(err, &exitError) {
+			test.Errorf("error = %v, want *exec.ExitError", err)
+		}
+	})
+
+	test.Run("returns not found error when brew is missing", func(test *testing.T) {
+		test.Setenv("PATH", test.TempDir())
+
+		if err := NewBrew().InstallWithoutLink("php-zts"); !errors.Is(err, exec.ErrNotFound) {
+			test.Errorf("error = %v, want %v", err, exec.ErrNotFound)
+		}
+	})
+}
+
+func TestBrewTrust(test *testing.T) {
+	test.Run("runs brew trust with every formula", func(test *testing.T) {
+		logPath := installFakeCommand(test, "brew", 0)
+
+		if err := NewBrew().Trust("vendor/tap/first", "vendor/tap/second"); err != nil {
+			test.Fatalf("unexpected error: %v", err)
+		}
+
+		if got, want := readCalls(test, logPath), []string{"trust --formula vendor/tap/first vendor/tap/second"}; !reflect.DeepEqual(got, want) {
+			test.Errorf("brew calls = %v, want %v", got, want)
+		}
+	})
+
+	test.Run("returns exit error when brew fails", func(test *testing.T) {
+		installFakeCommand(test, "brew", 1)
+
+		var exitError *exec.ExitError
+		if err := NewBrew().Trust("vendor/tap/first"); !errors.As(err, &exitError) {
+			test.Errorf("error = %v, want *exec.ExitError", err)
+		}
+	})
+
+	test.Run("returns not found error when brew is missing", func(test *testing.T) {
+		test.Setenv("PATH", test.TempDir())
+
+		if err := NewBrew().Trust("vendor/tap/first"); !errors.Is(err, exec.ErrNotFound) {
+			test.Errorf("error = %v, want %v", err, exec.ErrNotFound)
+		}
+	})
+}
+
 func TestBrewIsInstalled(test *testing.T) {
 	testCases := []struct {
 		name     string
