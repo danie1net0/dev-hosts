@@ -2,8 +2,13 @@ package packagemanager
 
 import (
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os/exec"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -98,4 +103,233 @@ func TestAptIsInstalled(test *testing.T) {
 			test.Error("IsInstalled() = true, want false")
 		}
 	})
+}
+
+const repositoryKey = "-----BEGIN PGP PUBLIC KEY BLOCK-----\nfake\n-----END PGP PUBLIC KEY BLOCK-----\n"
+
+const (
+	keyPath    = "/etc/apt/keyrings/static-php86.asc"
+	sourcePath = "/etc/apt/sources.list.d/static-php86.list"
+)
+
+type addRepositoryFakes struct {
+	installLogPath   string
+	teeLogPath       string
+	captureDirectory string
+	aptGetLogPath    string
+}
+
+func newKeyServer(test *testing.T, handler http.HandlerFunc) *httptest.Server {
+	test.Helper()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/repository.key", handler)
+
+	server := httptest.NewServer(mux)
+	test.Cleanup(server.Close)
+
+	return server
+}
+
+func serveRepositoryKey(writer http.ResponseWriter, request *http.Request) {
+	io.WriteString(writer, repositoryKey)
+}
+
+func repositoryFor(server *httptest.Server) Repository {
+	return Repository{
+		Name:      "static-php86",
+		KeyURL:    server.URL + "/repository.key",
+		URL:       "https://pkg.example.com/debian",
+		Suite:     "php-zts",
+		Component: "main",
+	}
+}
+
+func installAddRepositoryFakes(test *testing.T, installExitCode int, failingTeePath string, aptGetExitCode int) addRepositoryFakes {
+	test.Helper()
+
+	teeLogPath, captureDirectory := installFakeTee(test, failingTeePath)
+
+	return addRepositoryFakes{
+		installLogPath:   installFakeCommand(test, "install", installExitCode),
+		teeLogPath:       teeLogPath,
+		captureDirectory: captureDirectory,
+		aptGetLogPath:    installFakeCommand(test, "apt-get", aptGetExitCode),
+	}
+}
+
+func TestAptAddRepository(test *testing.T) {
+	wantSourceLine := "deb [signed-by=" + keyPath + "] https://pkg.example.com/debian php-zts main\n"
+
+	test.Run("downloads key, writes source and updates package list when root", func(test *testing.T) {
+		stubEffectiveUserID(test, 0)
+		installFakeCommand(test, "sudo", 1)
+		fakes := installAddRepositoryFakes(test, 0, "", 0)
+		server := newKeyServer(test, serveRepositoryKey)
+
+		if err := NewApt().AddRepository(repositoryFor(server)); err != nil {
+			test.Fatalf("unexpected error: %v", err)
+		}
+
+		if got, want := readCalls(test, fakes.installLogPath), []string{"-d -m 0755 /etc/apt/keyrings"}; !reflect.DeepEqual(got, want) {
+			test.Errorf("install calls = %v, want %v", got, want)
+		}
+
+		if got, want := readCalls(test, fakes.teeLogPath), []string{keyPath, sourcePath}; !reflect.DeepEqual(got, want) {
+			test.Errorf("tee calls = %v, want %v", got, want)
+		}
+
+		if got := readCaptured(test, fakes.captureDirectory, filepath.Base(keyPath)); got != repositoryKey {
+			test.Errorf("written key = %q, want %q", got, repositoryKey)
+		}
+
+		if got := readCaptured(test, fakes.captureDirectory, filepath.Base(sourcePath)); got != wantSourceLine {
+			test.Errorf("written source = %q, want %q", got, wantSourceLine)
+		}
+
+		if got, want := readCalls(test, fakes.aptGetLogPath), []string{"update"}; !reflect.DeepEqual(got, want) {
+			test.Errorf("apt-get calls = %v, want %v", got, want)
+		}
+	})
+
+	test.Run("runs every system change through sudo when not root", func(test *testing.T) {
+		stubEffectiveUserID(test, 1000)
+		fakes := installAddRepositoryFakes(test, 0, "", 0)
+		sudoLogPath := installPassthroughSudo(test)
+		server := newKeyServer(test, serveRepositoryKey)
+
+		if err := NewApt().AddRepository(repositoryFor(server)); err != nil {
+			test.Fatalf("unexpected error: %v", err)
+		}
+
+		wantCalls := []string{
+			"install -d -m 0755 /etc/apt/keyrings",
+			"tee " + keyPath,
+			"tee " + sourcePath,
+			"apt-get update",
+		}
+		if got := readCalls(test, sudoLogPath); !reflect.DeepEqual(got, wantCalls) {
+			test.Errorf("sudo calls = %v, want %v", got, wantCalls)
+		}
+
+		if got := readCaptured(test, fakes.captureDirectory, filepath.Base(sourcePath)); got != wantSourceLine {
+			test.Errorf("written source = %q, want %q", got, wantSourceLine)
+		}
+	})
+
+	downloadTestCases := []struct {
+		name             string
+		handler          http.HandlerFunc
+		wantErrorMessage string
+	}{
+		{
+			name: "returns status error without changing system when key is not found",
+			handler: func(writer http.ResponseWriter, request *http.Request) {
+				writer.WriteHeader(http.StatusNotFound)
+			},
+			wantErrorMessage: "download repository key with status 404",
+		},
+		{
+			name: "returns read error without changing system when download is interrupted",
+			handler: func(writer http.ResponseWriter, request *http.Request) {
+				writer.Header().Set("Content-Length", "1000")
+				io.WriteString(writer, repositoryKey)
+			},
+			wantErrorMessage: "read repository key: unexpected EOF",
+		},
+	}
+
+	for _, testCase := range downloadTestCases {
+		test.Run(testCase.name, func(test *testing.T) {
+			stubEffectiveUserID(test, 0)
+			fakes := installAddRepositoryFakes(test, 0, "", 0)
+			server := newKeyServer(test, testCase.handler)
+
+			err := NewApt().AddRepository(repositoryFor(server))
+
+			if errorMessage(err) != testCase.wantErrorMessage {
+				test.Errorf("error = %q, want %q", errorMessage(err), testCase.wantErrorMessage)
+			}
+
+			assertNoCalls(test, fakes.installLogPath)
+			assertNoCalls(test, fakes.teeLogPath)
+			assertNoCalls(test, fakes.aptGetLogPath)
+		})
+	}
+
+	test.Run("returns request error without changing system when server is unreachable", func(test *testing.T) {
+		stubEffectiveUserID(test, 0)
+		fakes := installAddRepositoryFakes(test, 0, "", 0)
+		server := httptest.NewServer(http.NotFoundHandler())
+		server.Close()
+
+		err := NewApt().AddRepository(repositoryFor(server))
+
+		if !strings.HasPrefix(errorMessage(err), "download repository key: ") {
+			test.Errorf("error = %q, want download repository key error", errorMessage(err))
+		}
+
+		assertNoCalls(test, fakes.installLogPath)
+	})
+
+	stepTestCases := []struct {
+		name             string
+		installExitCode  int
+		failingTeePath   string
+		aptGetExitCode   int
+		wantTeeCalls     []string
+		wantAptGetCalled bool
+		wantErrorMessage string
+	}{
+		{
+			name:             "returns keyring directory error without writing files",
+			installExitCode:  1,
+			wantErrorMessage: "create keyring directory: exit status 1",
+		},
+		{
+			name:             "returns key write error without writing source",
+			failingTeePath:   keyPath,
+			wantTeeCalls:     []string{keyPath},
+			wantErrorMessage: "write repository key: exit status 1",
+		},
+		{
+			name:             "returns source write error without updating package list",
+			failingTeePath:   sourcePath,
+			wantTeeCalls:     []string{keyPath, sourcePath},
+			wantErrorMessage: "write repository line: exit status 1",
+		},
+		{
+			name:             "returns update error with context",
+			aptGetExitCode:   100,
+			wantTeeCalls:     []string{keyPath, sourcePath},
+			wantAptGetCalled: true,
+			wantErrorMessage: "update package list: exit status 100",
+		},
+	}
+
+	for _, testCase := range stepTestCases {
+		test.Run(testCase.name, func(test *testing.T) {
+			stubEffectiveUserID(test, 0)
+			fakes := installAddRepositoryFakes(test, testCase.installExitCode, testCase.failingTeePath, testCase.aptGetExitCode)
+			server := newKeyServer(test, serveRepositoryKey)
+
+			err := NewApt().AddRepository(repositoryFor(server))
+
+			if errorMessage(err) != testCase.wantErrorMessage {
+				test.Errorf("error = %q, want %q", errorMessage(err), testCase.wantErrorMessage)
+			}
+
+			if testCase.wantTeeCalls == nil {
+				assertNoCalls(test, fakes.teeLogPath)
+			}
+
+			if testCase.wantTeeCalls != nil && !reflect.DeepEqual(readCalls(test, fakes.teeLogPath), testCase.wantTeeCalls) {
+				test.Errorf("tee calls = %v, want %v", readCalls(test, fakes.teeLogPath), testCase.wantTeeCalls)
+			}
+
+			if !testCase.wantAptGetCalled {
+				assertNoCalls(test, fakes.aptGetLogPath)
+			}
+		})
+	}
 }

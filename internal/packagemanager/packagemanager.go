@@ -1,6 +1,8 @@
 package packagemanager
 
 import (
+	"bytes"
+	"io"
 	"os"
 	"os/exec"
 )
@@ -22,6 +24,14 @@ func attachStandardStreams(command *exec.Cmd) *exec.Cmd {
 	return command
 }
 
+func rootCommand(name string, arguments ...string) *exec.Cmd {
+	if effectiveUserID() != 0 {
+		return exec.Command("sudo", append([]string{name}, arguments...)...)
+	}
+
+	return exec.Command(name, arguments...)
+}
+
 func runCommand(name string, arguments ...string) error {
 	return attachStandardStreams(exec.Command(name, arguments...)).Run()
 }
@@ -31,15 +41,21 @@ func runCommandSilently(name string, arguments ...string) error {
 }
 
 func runCommandAsRoot(name string, arguments ...string) error {
-	if effectiveUserID() != 0 {
-		return runCommand("sudo", append([]string{name}, arguments...)...)
-	}
-
-	return runCommand(name, arguments...)
+	return attachStandardStreams(rootCommand(name, arguments...)).Run()
 }
 
 func commandOutput(name string, arguments ...string) (string, error) {
 	output, err := exec.Command(name, arguments...).Output()
 
 	return string(output), err
+}
+
+func writeFileAsRoot(path string, content []byte) error {
+	command := rootCommand("tee", path)
+
+	command.Stdin = bytes.NewReader(content)
+	command.Stdout = io.Discard
+	command.Stderr = os.Stderr
+
+	return command.Run()
 }

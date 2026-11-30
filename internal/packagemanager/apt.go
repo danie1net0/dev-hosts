@@ -1,8 +1,27 @@
 package packagemanager
 
-import "strings"
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"path/filepath"
+	"strings"
+)
 
 type Apt struct{}
+
+type Repository struct {
+	Name      string
+	KeyURL    string
+	URL       string
+	Suite     string
+	Component string
+}
+
+const (
+	keyringDirectory = "/etc/apt/keyrings"
+	sourcesDirectory = "/etc/apt/sources.list.d"
+)
 
 func NewApt() *Apt {
 	return &Apt{}
@@ -29,4 +48,46 @@ func (apt *Apt) IsInstalled(packageName string) bool {
 
 func (apt *Apt) IsRootRequired() bool {
 	return true
+}
+
+func (apt *Apt) AddRepository(repository Repository) error {
+	response, err := http.Get(repository.KeyURL)
+	if err != nil {
+		return fmt.Errorf("download repository key: %w", err)
+	}
+	defer response.Body.Close()
+
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("download repository key with status %d", response.StatusCode)
+	}
+
+	repositoryKey, err := io.ReadAll(response.Body)
+	if err != nil {
+		return fmt.Errorf("read repository key: %w", err)
+	}
+
+	err = runCommandAsRoot("install", "-d", "-m", "0755", keyringDirectory)
+	if err != nil {
+		return fmt.Errorf("create keyring directory: %w", err)
+	}
+
+	keyPath := filepath.Join(keyringDirectory, repository.Name+".asc")
+	err = writeFileAsRoot(keyPath, repositoryKey)
+	if err != nil {
+		return fmt.Errorf("write repository key: %w", err)
+	}
+
+	repositoryLine := fmt.Sprintf("deb [signed-by=%s] %s %s %s\n", keyPath, repository.URL, repository.Suite, repository.Component)
+	sourceList := filepath.Join(sourcesDirectory, repository.Name+".list")
+	err = writeFileAsRoot(sourceList, []byte(repositoryLine))
+	if err != nil {
+		return fmt.Errorf("write repository line: %w", err)
+	}
+
+	err = runCommandAsRoot("apt-get", "update")
+	if err != nil {
+		return fmt.Errorf("update package list: %w", err)
+	}
+
+	return nil
 }
