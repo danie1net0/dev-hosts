@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"reflect"
 	"testing"
+
+	"gitlab.com/danie1net0/dev-hosts/internal/command/commandtest"
 )
 
 var _ Manager = (*Brew)(nil)
@@ -23,19 +25,19 @@ func TestBrewIsRootRequired(test *testing.T) {
 
 func TestBrewInstall(test *testing.T) {
 	test.Run("runs brew install with every package", func(test *testing.T) {
-		logPath := installFakeCommand(test, "brew", 0)
+		logPath := commandtest.InstallFakeCommand(test, "brew", 0)
 
 		if err := NewBrew().Install("caddy", "mkcert"); err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
 
-		if got, want := readCalls(test, logPath), []string{"install caddy mkcert"}; !reflect.DeepEqual(got, want) {
+		if got, want := commandtest.ReadCalls(test, logPath), []string{"install caddy mkcert"}; !reflect.DeepEqual(got, want) {
 			test.Errorf("brew calls = %v, want %v", got, want)
 		}
 	})
 
 	test.Run("returns exit error when brew fails", func(test *testing.T) {
-		installFakeCommand(test, "brew", 1)
+		commandtest.InstallFakeCommand(test, "brew", 1)
 
 		var exitError *exec.ExitError
 		if err := NewBrew().Install("caddy"); !errors.As(err, &exitError) {
@@ -54,19 +56,19 @@ func TestBrewInstall(test *testing.T) {
 
 func TestBrewInstallWithoutLink(test *testing.T) {
 	test.Run("runs brew install with skip link and every package", func(test *testing.T) {
-		logPath := installFakeCommand(test, "brew", 0)
+		logPath := commandtest.InstallFakeCommand(test, "brew", 0)
 
 		if err := NewBrew().InstallWithoutLink("php-zts", "caddy"); err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
 
-		if got, want := readCalls(test, logPath), []string{"install --skip-link php-zts caddy"}; !reflect.DeepEqual(got, want) {
+		if got, want := commandtest.ReadCalls(test, logPath), []string{"install --skip-link php-zts caddy"}; !reflect.DeepEqual(got, want) {
 			test.Errorf("brew calls = %v, want %v", got, want)
 		}
 	})
 
 	test.Run("returns exit error when brew fails", func(test *testing.T) {
-		installFakeCommand(test, "brew", 1)
+		commandtest.InstallFakeCommand(test, "brew", 1)
 
 		var exitError *exec.ExitError
 		if err := NewBrew().InstallWithoutLink("php-zts"); !errors.As(err, &exitError) {
@@ -85,19 +87,19 @@ func TestBrewInstallWithoutLink(test *testing.T) {
 
 func TestBrewTrust(test *testing.T) {
 	test.Run("runs brew trust with every formula", func(test *testing.T) {
-		logPath := installFakeCommand(test, "brew", 0)
+		logPath := commandtest.InstallFakeCommand(test, "brew", 0)
 
 		if err := NewBrew().Trust("vendor/tap/first", "vendor/tap/second"); err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
 
-		if got, want := readCalls(test, logPath), []string{"trust --formula vendor/tap/first vendor/tap/second"}; !reflect.DeepEqual(got, want) {
+		if got, want := commandtest.ReadCalls(test, logPath), []string{"trust --formula vendor/tap/first vendor/tap/second"}; !reflect.DeepEqual(got, want) {
 			test.Errorf("brew calls = %v, want %v", got, want)
 		}
 	})
 
 	test.Run("returns exit error when brew fails", func(test *testing.T) {
-		installFakeCommand(test, "brew", 1)
+		commandtest.InstallFakeCommand(test, "brew", 1)
 
 		var exitError *exec.ExitError
 		if err := NewBrew().Trust("vendor/tap/first"); !errors.As(err, &exitError) {
@@ -126,13 +128,13 @@ func TestBrewIsInstalled(test *testing.T) {
 
 	for _, testCase := range testCases {
 		test.Run(testCase.name, func(test *testing.T) {
-			logPath := installFakeCommand(test, "brew", testCase.exitCode)
+			logPath := commandtest.InstallFakeCommand(test, "brew", testCase.exitCode)
 
 			if got := NewBrew().IsInstalled("caddy"); got != testCase.want {
 				test.Errorf("IsInstalled() = %v, want %v", got, testCase.want)
 			}
 
-			if got, want := readCalls(test, logPath), []string{"list caddy"}; !reflect.DeepEqual(got, want) {
+			if got, want := commandtest.ReadCalls(test, logPath), []string{"list caddy"}; !reflect.DeepEqual(got, want) {
 				test.Errorf("brew calls = %v, want %v", got, want)
 			}
 		})

@@ -10,6 +10,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"gitlab.com/danie1net0/dev-hosts/internal/command/commandtest"
 )
 
 var _ Manager = (*Apt)(nil)
@@ -27,36 +29,23 @@ func TestAptIsRootRequired(test *testing.T) {
 }
 
 func TestAptInstall(test *testing.T) {
-	test.Run("runs apt-get install through sudo when not root", func(test *testing.T) {
-		stubEffectiveUserID(test, 1000)
-		logPath := installFakeCommand(test, "sudo", 0)
+	test.Run("runs apt-get install as root with every package", func(test *testing.T) {
+		commandtest.InstallPassthroughSudo(test)
+		logPath := commandtest.InstallFakeCommand(test, "apt-get", 0)
 
-		if err := NewApt().Install("caddy", "mkcert"); err != nil {
+		err := NewApt().Install("caddy", "mkcert")
+		if err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
 
-		if got, want := readCalls(test, logPath), []string{"apt-get install -y caddy mkcert"}; !reflect.DeepEqual(got, want) {
-			test.Errorf("sudo calls = %v, want %v", got, want)
-		}
-	})
-
-	test.Run("runs apt-get install directly when root", func(test *testing.T) {
-		stubEffectiveUserID(test, 0)
-		installFakeCommand(test, "sudo", 1)
-		logPath := installFakeCommand(test, "apt-get", 0)
-
-		if err := NewApt().Install("caddy"); err != nil {
-			test.Fatalf("unexpected error: %v", err)
-		}
-
-		if got, want := readCalls(test, logPath), []string{"install -y caddy"}; !reflect.DeepEqual(got, want) {
+		if got, want := commandtest.ReadCalls(test, logPath), []string{"install -y caddy mkcert"}; !reflect.DeepEqual(got, want) {
 			test.Errorf("apt-get calls = %v, want %v", got, want)
 		}
 	})
 
 	test.Run("returns exit error when apt-get fails", func(test *testing.T) {
-		stubEffectiveUserID(test, 0)
-		installFakeCommand(test, "apt-get", 100)
+		commandtest.InstallPassthroughSudo(test)
+		commandtest.InstallFakeCommand(test, "apt-get", 100)
 
 		var exitError *exec.ExitError
 		if err := NewApt().Install("caddy"); !errors.As(err, &exitError) || exitError.ExitCode() != 100 {
@@ -84,13 +73,13 @@ func TestAptIsInstalled(test *testing.T) {
 
 	for _, testCase := range testCases {
 		test.Run(testCase.name, func(test *testing.T) {
-			logPath := installFakeCommandWithOutput(test, "dpkg-query", testCase.output, testCase.exitCode)
+			logPath := commandtest.InstallFakeCommandWithOutput(test, "dpkg-query", testCase.output, testCase.exitCode)
 
 			if got := NewApt().IsInstalled("caddy"); got != testCase.want {
 				test.Errorf("IsInstalled() = %v, want %v", got, testCase.want)
 			}
 
-			if got, want := readCalls(test, logPath), []string{"-W -f=${Status} caddy"}; !reflect.DeepEqual(got, want) {
+			if got, want := commandtest.ReadCalls(test, logPath), []string{"-W -f=${Status} caddy"}; !reflect.DeepEqual(got, want) {
 				test.Errorf("dpkg-query calls = %v, want %v", got, want)
 			}
 		})
@@ -148,72 +137,47 @@ func repositoryFor(server *httptest.Server) Repository {
 func installAddRepositoryFakes(test *testing.T, installExitCode int, failingTeePath string, aptGetExitCode int) addRepositoryFakes {
 	test.Helper()
 
-	teeLogPath, captureDirectory := installFakeTee(test, failingTeePath)
+	commandtest.InstallPassthroughSudo(test)
+	teeLogPath, captureDirectory := commandtest.InstallFakeTee(test, failingTeePath)
 
 	return addRepositoryFakes{
-		installLogPath:   installFakeCommand(test, "install", installExitCode),
+		installLogPath:   commandtest.InstallFakeCommand(test, "install", installExitCode),
 		teeLogPath:       teeLogPath,
 		captureDirectory: captureDirectory,
-		aptGetLogPath:    installFakeCommand(test, "apt-get", aptGetExitCode),
+		aptGetLogPath:    commandtest.InstallFakeCommand(test, "apt-get", aptGetExitCode),
 	}
 }
 
 func TestAptAddRepository(test *testing.T) {
 	wantSourceLine := "deb [signed-by=" + keyPath + "] https://pkg.example.com/debian php-zts main\n"
 
-	test.Run("downloads key, writes source and updates package list when root", func(test *testing.T) {
-		stubEffectiveUserID(test, 0)
-		installFakeCommand(test, "sudo", 1)
+	test.Run("downloads key, writes source and updates package list as root", func(test *testing.T) {
 		fakes := installAddRepositoryFakes(test, 0, "", 0)
 		server := newKeyServer(test, serveRepositoryKey)
 
-		if err := NewApt().AddRepository(repositoryFor(server)); err != nil {
+		err := NewApt().AddRepository(repositoryFor(server))
+		if err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
 
-		if got, want := readCalls(test, fakes.installLogPath), []string{"-d -m 0755 /etc/apt/keyrings"}; !reflect.DeepEqual(got, want) {
+		if got, want := commandtest.ReadCalls(test, fakes.installLogPath), []string{"-d -m 0755 /etc/apt/keyrings"}; !reflect.DeepEqual(got, want) {
 			test.Errorf("install calls = %v, want %v", got, want)
 		}
 
-		if got, want := readCalls(test, fakes.teeLogPath), []string{keyPath, sourcePath}; !reflect.DeepEqual(got, want) {
+		if got, want := commandtest.ReadCalls(test, fakes.teeLogPath), []string{keyPath, sourcePath}; !reflect.DeepEqual(got, want) {
 			test.Errorf("tee calls = %v, want %v", got, want)
 		}
 
-		if got := readCaptured(test, fakes.captureDirectory, filepath.Base(keyPath)); got != repositoryKey {
+		if got := commandtest.ReadCaptured(test, fakes.captureDirectory, filepath.Base(keyPath)); got != repositoryKey {
 			test.Errorf("written key = %q, want %q", got, repositoryKey)
 		}
 
-		if got := readCaptured(test, fakes.captureDirectory, filepath.Base(sourcePath)); got != wantSourceLine {
+		if got := commandtest.ReadCaptured(test, fakes.captureDirectory, filepath.Base(sourcePath)); got != wantSourceLine {
 			test.Errorf("written source = %q, want %q", got, wantSourceLine)
 		}
 
-		if got, want := readCalls(test, fakes.aptGetLogPath), []string{"update"}; !reflect.DeepEqual(got, want) {
+		if got, want := commandtest.ReadCalls(test, fakes.aptGetLogPath), []string{"update"}; !reflect.DeepEqual(got, want) {
 			test.Errorf("apt-get calls = %v, want %v", got, want)
-		}
-	})
-
-	test.Run("runs every system change through sudo when not root", func(test *testing.T) {
-		stubEffectiveUserID(test, 1000)
-		fakes := installAddRepositoryFakes(test, 0, "", 0)
-		sudoLogPath := installPassthroughSudo(test)
-		server := newKeyServer(test, serveRepositoryKey)
-
-		if err := NewApt().AddRepository(repositoryFor(server)); err != nil {
-			test.Fatalf("unexpected error: %v", err)
-		}
-
-		wantCalls := []string{
-			"install -d -m 0755 /etc/apt/keyrings",
-			"tee " + keyPath,
-			"tee " + sourcePath,
-			"apt-get update",
-		}
-		if got := readCalls(test, sudoLogPath); !reflect.DeepEqual(got, wantCalls) {
-			test.Errorf("sudo calls = %v, want %v", got, wantCalls)
-		}
-
-		if got := readCaptured(test, fakes.captureDirectory, filepath.Base(sourcePath)); got != wantSourceLine {
-			test.Errorf("written source = %q, want %q", got, wantSourceLine)
 		}
 	})
 
@@ -241,7 +205,6 @@ func TestAptAddRepository(test *testing.T) {
 
 	for _, testCase := range downloadTestCases {
 		test.Run(testCase.name, func(test *testing.T) {
-			stubEffectiveUserID(test, 0)
 			fakes := installAddRepositoryFakes(test, 0, "", 0)
 			server := newKeyServer(test, testCase.handler)
 
@@ -251,14 +214,13 @@ func TestAptAddRepository(test *testing.T) {
 				test.Errorf("error = %q, want %q", errorMessage(err), testCase.wantErrorMessage)
 			}
 
-			assertNoCalls(test, fakes.installLogPath)
-			assertNoCalls(test, fakes.teeLogPath)
-			assertNoCalls(test, fakes.aptGetLogPath)
+			commandtest.AssertNoCalls(test, fakes.installLogPath)
+			commandtest.AssertNoCalls(test, fakes.teeLogPath)
+			commandtest.AssertNoCalls(test, fakes.aptGetLogPath)
 		})
 	}
 
 	test.Run("returns request error without changing system when server is unreachable", func(test *testing.T) {
-		stubEffectiveUserID(test, 0)
 		fakes := installAddRepositoryFakes(test, 0, "", 0)
 		server := httptest.NewServer(http.NotFoundHandler())
 		server.Close()
@@ -269,7 +231,7 @@ func TestAptAddRepository(test *testing.T) {
 			test.Errorf("error = %q, want download repository key error", errorMessage(err))
 		}
 
-		assertNoCalls(test, fakes.installLogPath)
+		commandtest.AssertNoCalls(test, fakes.installLogPath)
 	})
 
 	stepTestCases := []struct {
@@ -309,7 +271,6 @@ func TestAptAddRepository(test *testing.T) {
 
 	for _, testCase := range stepTestCases {
 		test.Run(testCase.name, func(test *testing.T) {
-			stubEffectiveUserID(test, 0)
 			fakes := installAddRepositoryFakes(test, testCase.installExitCode, testCase.failingTeePath, testCase.aptGetExitCode)
 			server := newKeyServer(test, serveRepositoryKey)
 
@@ -320,15 +281,15 @@ func TestAptAddRepository(test *testing.T) {
 			}
 
 			if testCase.wantTeeCalls == nil {
-				assertNoCalls(test, fakes.teeLogPath)
+				commandtest.AssertNoCalls(test, fakes.teeLogPath)
 			}
 
-			if testCase.wantTeeCalls != nil && !reflect.DeepEqual(readCalls(test, fakes.teeLogPath), testCase.wantTeeCalls) {
-				test.Errorf("tee calls = %v, want %v", readCalls(test, fakes.teeLogPath), testCase.wantTeeCalls)
+			if testCase.wantTeeCalls != nil && !reflect.DeepEqual(commandtest.ReadCalls(test, fakes.teeLogPath), testCase.wantTeeCalls) {
+				test.Errorf("tee calls = %v, want %v", commandtest.ReadCalls(test, fakes.teeLogPath), testCase.wantTeeCalls)
 			}
 
 			if !testCase.wantAptGetCalled {
-				assertNoCalls(test, fakes.aptGetLogPath)
+				commandtest.AssertNoCalls(test, fakes.aptGetLogPath)
 			}
 		})
 	}

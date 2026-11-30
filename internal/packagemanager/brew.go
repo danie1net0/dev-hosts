@@ -1,5 +1,7 @@
 package packagemanager
 
+import "gitlab.com/danie1net0/dev-hosts/internal/command"
+
 type Brew struct{}
 
 func NewBrew() *Brew {
@@ -11,15 +13,15 @@ func (brew *Brew) Name() string {
 }
 
 func (brew *Brew) Install(packages ...string) error {
-	return runCommand(brew.Name(), append([]string{"install"}, packages...)...)
+	return command.Run(brew.Name(), append([]string{"install"}, packages...)...)
 }
 
 func (brew *Brew) InstallWithoutLink(packages ...string) error {
-	return runCommand(brew.Name(), append([]string{"install", "--skip-link"}, packages...)...)
+	return command.Run(brew.Name(), append([]string{"install", "--skip-link"}, packages...)...)
 }
 
 func (brew *Brew) IsInstalled(packageName string) bool {
-	return runCommandSilently(brew.Name(), "list", packageName) == nil
+	return command.RunSilently(brew.Name(), "list", packageName) == nil
 }
 
 func (brew *Brew) IsRootRequired() bool {
@@ -27,5 +29,5 @@ func (brew *Brew) IsRootRequired() bool {
 }
 
 func (brew *Brew) Trust(formulas ...string) error {
-	return runCommand(brew.Name(), append([]string{"trust", "--formula"}, formulas...)...)
+	return command.Run(brew.Name(), append([]string{"trust", "--formula"}, formulas...)...)
 }

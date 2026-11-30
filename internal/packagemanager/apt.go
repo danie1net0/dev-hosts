@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+
+	"gitlab.com/danie1net0/dev-hosts/internal/command"
 )
 
 type Apt struct{}
@@ -32,11 +34,11 @@ func (apt *Apt) Name() string {
 }
 
 func (apt *Apt) Install(packages ...string) error {
-	return runCommandAsRoot("apt-get", append([]string{"install", "-y"}, packages...)...)
+	return command.RunAsRoot("apt-get", append([]string{"install", "-y"}, packages...)...)
 }
 
 func (apt *Apt) IsInstalled(packageName string) bool {
-	output, err := commandOutput("dpkg-query", "-W", "-f=${Status}", packageName)
+	output, err := command.Output("dpkg-query", "-W", "-f=${Status}", packageName)
 	if err != nil {
 		return false
 	}
@@ -66,25 +68,25 @@ func (apt *Apt) AddRepository(repository Repository) error {
 		return fmt.Errorf("read repository key: %w", err)
 	}
 
-	err = runCommandAsRoot("install", "-d", "-m", "0755", keyringDirectory)
+	err = command.RunAsRoot("install", "-d", "-m", "0755", keyringDirectory)
 	if err != nil {
 		return fmt.Errorf("create keyring directory: %w", err)
 	}
 
 	keyPath := filepath.Join(keyringDirectory, repository.Name+".asc")
-	err = writeFileAsRoot(keyPath, repositoryKey)
+	err = command.WriteFileAsRoot(keyPath, repositoryKey)
 	if err != nil {
 		return fmt.Errorf("write repository key: %w", err)
 	}
 
 	repositoryLine := fmt.Sprintf("deb [signed-by=%s] %s %s %s\n", keyPath, repository.URL, repository.Suite, repository.Component)
 	sourceList := filepath.Join(sourcesDirectory, repository.Name+".list")
-	err = writeFileAsRoot(sourceList, []byte(repositoryLine))
+	err = command.WriteFileAsRoot(sourceList, []byte(repositoryLine))
 	if err != nil {
 		return fmt.Errorf("write repository line: %w", err)
 	}
 
-	err = runCommandAsRoot("apt-get", "update")
+	err = command.RunAsRoot("apt-get", "update")
 	if err != nil {
 		return fmt.Errorf("update package list: %w", err)
 	}
