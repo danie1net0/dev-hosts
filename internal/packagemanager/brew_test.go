@@ -148,3 +148,49 @@ func TestBrewIsInstalled(test *testing.T) {
 		}
 	})
 }
+
+func TestBrewPrefix(test *testing.T) {
+	test.Run("returns brew prefix without trailing newline", func(test *testing.T) {
+		logPath := commandtest.InstallFakeCommandWithOutput(test, "brew", "/opt/homebrew\n", 0)
+
+		prefix, err := NewBrew().Prefix()
+		if err != nil {
+			test.Fatalf("unexpected error: %v", err)
+		}
+
+		if prefix != "/opt/homebrew" {
+			test.Errorf("Prefix() = %q, want %q", prefix, "/opt/homebrew")
+		}
+
+		if got, want := commandtest.ReadCalls(test, logPath), []string{"--prefix"}; !reflect.DeepEqual(got, want) {
+			test.Errorf("brew calls = %v, want %v", got, want)
+		}
+	})
+
+	test.Run("returns exit error with context and empty prefix when brew fails", func(test *testing.T) {
+		commandtest.InstallFakeCommandWithOutput(test, "brew", "/opt/homebrew\n", 1)
+
+		prefix, err := NewBrew().Prefix()
+
+		var exitError *exec.ExitError
+		if !errors.As(err, &exitError) {
+			test.Errorf("error = %v, want *exec.ExitError", err)
+		}
+
+		if wantErrorMessage := "get brew prefix: exit status 1"; errorMessage(err) != wantErrorMessage {
+			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
+		}
+
+		if prefix != "" {
+			test.Errorf("Prefix() = %q, want empty", prefix)
+		}
+	})
+
+	test.Run("returns not found error when brew is missing", func(test *testing.T) {
+		test.Setenv("PATH", test.TempDir())
+
+		if _, err := NewBrew().Prefix(); !errors.Is(err, exec.ErrNotFound) {
+			test.Errorf("error = %v, want %v", err, exec.ErrNotFound)
+		}
+	})
+}

@@ -1,6 +1,11 @@
 package packagemanager
 
-import "gitlab.com/danie1net0/dev-hosts/internal/command"
+import (
+	"fmt"
+	"strings"
+
+	"gitlab.com/danie1net0/dev-hosts/internal/command"
+)
 
 type Brew struct{}
 
@@ -30,4 +35,13 @@ func (brew *Brew) IsRootRequired() bool {
 
 func (brew *Brew) Trust(formulas ...string) error {
 	return command.Run(brew.Name(), append([]string{"trust", "--formula"}, formulas...)...)
+}
+
+func (brew *Brew) Prefix() (string, error) {
+	prefix, err := command.Output(brew.Name(), "--prefix")
+	if err != nil {
+		return "", fmt.Errorf("get brew prefix: %w", err)
+	}
+
+	return strings.TrimSpace(prefix), nil
 }
