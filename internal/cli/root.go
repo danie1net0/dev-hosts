@@ -57,22 +57,37 @@ func buildDependencies() commandDependencies {
 		detect: system.Detect,
 		newServices: func(operatingSystem *system.OperatingSystem) (setup.Services, error) {
 			if operatingSystem.Family == system.Darwin {
-				return setup.Services{
-					WebServer: frankenphp.NewDarwin(packagemanager.NewBrew()),
-					DNSMasq:   dnsmasq.NewDarwin(),
-				}, nil
+				return buildDarwinServices()
 			}
 
 			if operatingSystem.Family == system.Debian {
-				apt := packagemanager.NewApt()
-
-				return setup.Services{
-					WebServer: frankenphp.NewDebian(apt),
-					DNSMasq:   dnsmasq.NewDebian(apt),
-				}, nil
+				return buildDebianServices()
 			}
 
 			return setup.Services{}, fmt.Errorf("services are not supported on %s", operatingSystem.Family)
 		},
 	}
+}
+
+func buildDarwinServices() (setup.Services, error) {
+	brew := packagemanager.NewBrew()
+
+	dnsmasqDarwin, err := dnsmasq.NewDarwin(brew)
+	if err != nil {
+		return setup.Services{}, err
+	}
+
+	return setup.Services{
+		WebServer: frankenphp.NewDarwin(brew),
+		DNSMasq:   dnsmasqDarwin,
+	}, nil
+}
+
+func buildDebianServices() (setup.Services, error) {
+	apt := packagemanager.NewApt()
+
+	return setup.Services{
+		WebServer: frankenphp.NewDebian(apt),
+		DNSMasq:   dnsmasq.NewDebian(apt),
+	}, nil
 }

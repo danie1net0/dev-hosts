@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"gitlab.com/danie1net0/dev-hosts/internal/command/commandtest"
 	"gitlab.com/danie1net0/dev-hosts/internal/dnsmasq"
 	"gitlab.com/danie1net0/dev-hosts/internal/frankenphp"
 	"gitlab.com/danie1net0/dev-hosts/internal/packagemanager/packagemanagertest"
@@ -102,6 +103,7 @@ func TestBuildDependencies(test *testing.T) {
 	})
 
 	test.Run("creates darwin services on macos", func(test *testing.T) {
+		commandtest.InstallFakeCommandWithOutput(test, "brew", "/opt/homebrew\n", 0)
 		operatingSystem := system.NewOperatingSystem(system.Darwin, &packagemanagertest.Fake{})
 
 		services, err := buildDependencies().newServices(operatingSystem)
@@ -118,6 +120,21 @@ func TestBuildDependencies(test *testing.T) {
 		_, isDNSMasqDarwin := services.DNSMasq.(*dnsmasq.Darwin)
 		if !isDNSMasqDarwin {
 			test.Errorf("dnsmasq = %T, want *dnsmasq.Darwin", services.DNSMasq)
+		}
+	})
+
+	test.Run("returns brew prefix error without services on macos", func(test *testing.T) {
+		commandtest.InstallFakeCommand(test, "brew", 1)
+		operatingSystem := system.NewOperatingSystem(system.Darwin, &packagemanagertest.Fake{})
+
+		services, err := buildDependencies().newServices(operatingSystem)
+
+		if services != (setup.Services{}) {
+			test.Errorf("services = %+v, want empty", services)
+		}
+
+		if wantErrorMessage := "get brew prefix: exit status 1"; errorMessage(err) != wantErrorMessage {
+			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
 		}
 	})
 
