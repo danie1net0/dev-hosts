@@ -52,3 +52,7 @@ func WriteFileAsRoot(path string, content []byte) error {
 
 	return command.Run()
 }
+
+func InstallDirectory(path string, permission string) error {
+	return RunAsRoot("install", "-d", "-m", permission, path)
+}

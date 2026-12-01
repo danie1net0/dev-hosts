@@ -101,8 +101,7 @@ func TestOutput(test *testing.T) {
 
 		output, err := Output("tool")
 
-		var exitError *exec.ExitError
-		if !errors.As(err, &exitError) {
+		if _, ok := errors.AsType[*exec.ExitError](err); !ok {
 			test.Errorf("error = %v, want *exec.ExitError", err)
 		}
 
@@ -242,6 +241,33 @@ func TestWriteFileAsRoot(test *testing.T) {
 
 		if err := WriteFileAsRoot("/etc/example/file.conf", []byte("content")); !errors.Is(err, exec.ErrNotFound) {
 			test.Errorf("error = %v, want %v", err, exec.ErrNotFound)
+		}
+	})
+}
+
+func TestInstallDirectory(test *testing.T) {
+	test.Run("creates directory with permission as root", func(test *testing.T) {
+		commandtest.InstallPassthroughSudo(test)
+		logPath := commandtest.InstallFakeCommand(test, "install", 0)
+
+		err := InstallDirectory("/etc/example", "0755")
+		if err != nil {
+			test.Fatalf("unexpected error: %v", err)
+		}
+
+		if got, want := commandtest.ReadCalls(test, logPath), []string{"-d -m 0755 /etc/example"}; !reflect.DeepEqual(got, want) {
+			test.Errorf("install calls = %v, want %v", got, want)
+		}
+	})
+
+	test.Run("returns exit error when install fails", func(test *testing.T) {
+		commandtest.InstallPassthroughSudo(test)
+		commandtest.InstallFakeCommand(test, "install", 1)
+
+		err := InstallDirectory("/etc/example", "0755")
+
+		if _, ok := errors.AsType[*exec.ExitError](err); !ok {
+			test.Errorf("error = %v, want *exec.ExitError", err)
 		}
 	})
 }

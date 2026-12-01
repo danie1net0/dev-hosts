@@ -172,8 +172,7 @@ func TestBrewPrefix(test *testing.T) {
 
 		prefix, err := NewBrew().Prefix()
 
-		var exitError *exec.ExitError
-		if !errors.As(err, &exitError) {
+		if _, ok := errors.AsType[*exec.ExitError](err); !ok {
 			test.Errorf("error = %v, want *exec.ExitError", err)
 		}
 

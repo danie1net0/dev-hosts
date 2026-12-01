@@ -68,7 +68,7 @@ func (apt *Apt) AddRepository(repository Repository) error {
 		return fmt.Errorf("read repository key: %w", err)
 	}
 
-	err = command.RunAsRoot("install", "-d", "-m", "0755", keyringDirectory)
+	err = command.InstallDirectory(keyringDirectory, "0755")
 	if err != nil {
 		return fmt.Errorf("create keyring directory: %w", err)
 	}

@@ -27,6 +27,18 @@ func InstallFakeCommandWithOutput(test *testing.T, name string, output string, e
 	return logPath
 }
 
+func InstallFakeCommandFailingOn(test *testing.T, name string, failingArguments string) string {
+	test.Helper()
+
+	directory := test.TempDir()
+	logPath := filepath.Join(directory, name+".log")
+	script := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$*\" >> '%s'\nif [ \"$*\" = '%s' ]; then\n  exit 1\nfi\nexit 0\n", logPath, failingArguments)
+
+	installScript(test, directory, name, script)
+
+	return logPath
+}
+
 func InstallPassthroughSudo(test *testing.T) string {
 	test.Helper()
 

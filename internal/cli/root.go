@@ -64,9 +64,11 @@ func buildDependencies() commandDependencies {
 			}
 
 			if operatingSystem.Family == system.Debian {
+				apt := packagemanager.NewApt()
+
 				return setup.Services{
-					WebServer: frankenphp.NewDebian(packagemanager.NewApt()),
-					DNSMasq:   dnsmasq.NewDebian(),
+					WebServer: frankenphp.NewDebian(apt),
+					DNSMasq:   dnsmasq.NewDebian(apt),
 				}, nil
 			}
 

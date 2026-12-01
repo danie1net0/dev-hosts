@@ -12,7 +12,7 @@ func newInstallCommand(dependencies commandDependencies) *cobra.Command {
 		Use:   "install",
 		Short: "Install the tools devhosts needs to serve apps",
 		Long: `install detects your operating system and installs the tools devhosts
-needs to serve apps on local domains: dnsmasq, mkcert and frankenphp.
+needs to serve apps on local domains: dnsmasq, mkcert, frankenphp and systemd-resolved on Linux.
 
 Packages are installed with your system package manager, brew on macOS
 and apt on Debian-based distributions. On Linux you may be asked for your
