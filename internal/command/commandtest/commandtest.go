@@ -1,71 +1,83 @@
 package commandtest
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
+)
+
+const fakeScript = `#!/bin/sh
+. "$0.env"
+printf '%s\n' "$*" >> "$log"
+if [ "$mode" = passthrough ]; then
+  exec "$@"
+fi
+if [ "$mode" = tee ]; then
+  cat > "$capture/$(basename "$1")"
+fi
+printf '%s' "$output"
+if [ -n "$failing" ] && [ "$*" = "$failing" ]; then
+  exit 1
+fi
+exit "$exit_code"
+`
+
+type fakeConfig struct {
+	mode     string
+	output   string
+	exitCode int
+	failing  string
+	capture  string
+}
+
+var (
+	sharedScriptOnce  sync.Once
+	sharedScriptPath  string
+	sharedScriptError error
 )
 
 func InstallFakeCommand(test *testing.T, name string, exitCode int) string {
 	test.Helper()
 
-	return InstallFakeCommandWithOutput(test, name, "", exitCode)
+	return installFake(test, name, fakeConfig{exitCode: exitCode})
 }
 
 func InstallFakeCommandWithOutput(test *testing.T, name string, output string, exitCode int) string {
 	test.Helper()
 
-	directory := test.TempDir()
-	logPath := filepath.Join(directory, name+".log")
-	script := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$*\" >> '%s'\nprintf '%%s' '%s'\nexit %d\n", logPath, output, exitCode)
-
-	installScript(test, directory, name, script)
-
-	return logPath
+	return installFake(test, name, fakeConfig{output: output, exitCode: exitCode})
 }
 
 func InstallFakeCommandFailingOn(test *testing.T, name string, failingArguments string) string {
 	test.Helper()
 
-	directory := test.TempDir()
-	logPath := filepath.Join(directory, name+".log")
-	script := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$*\" >> '%s'\nif [ \"$*\" = '%s' ]; then\n  exit 1\nfi\nexit 0\n", logPath, failingArguments)
-
-	installScript(test, directory, name, script)
-
-	return logPath
+	return installFake(test, name, fakeConfig{failing: failingArguments})
 }
 
 func InstallPassthroughSudo(test *testing.T) string {
 	test.Helper()
 
-	directory := test.TempDir()
-	logPath := filepath.Join(directory, "sudo.log")
-	script := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$*\" >> '%s'\nexec \"$@\"\n", logPath)
-
-	installScript(test, directory, "sudo", script)
-
-	return logPath
+	return installFake(test, "sudo", fakeConfig{mode: "passthrough"})
 }
 
 func InstallFakeTee(test *testing.T, failingPath string) (string, string) {
 	test.Helper()
 
-	directory := test.TempDir()
-	logPath := filepath.Join(directory, "tee.log")
-	captureDirectory := filepath.Join(directory, "captured")
+	captureDirectory := filepath.Join(test.TempDir(), "captured")
 
 	err := os.Mkdir(captureDirectory, 0o755)
 	if err != nil {
 		test.Fatal(err)
 	}
 
-	script := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$*\" >> '%s'\ncat > '%s'/\"$(basename \"$1\")\"\nif [ \"$1\" = '%s' ]; then\n  exit 1\nfi\nexit 0\n", logPath, captureDirectory, failingPath)
-
-	installScript(test, directory, "tee", script)
+	logPath := installFake(test, "tee", fakeConfig{mode: "tee", failing: failingPath, capture: captureDirectory})
 
 	return logPath, captureDirectory
 }
@@ -101,13 +113,122 @@ func AssertNoCalls(test *testing.T, logPath string) {
 	}
 }
 
-func installScript(test *testing.T, directory string, name string, script string) {
+func installFake(test *testing.T, name string, config fakeConfig) string {
 	test.Helper()
 
-	err := os.WriteFile(filepath.Join(directory, name), []byte(script), 0o755)
+	scriptPath := sharedScript(test)
+	directory := test.TempDir()
+	commandPath := filepath.Join(directory, name)
+	logPath := filepath.Join(directory, name+".log")
+
+	err := os.Symlink(scriptPath, commandPath)
+	if err != nil {
+		test.Fatal(err)
+	}
+
+	environment := strings.Join([]string{
+		"log=" + shellQuote(logPath),
+		"mode=" + shellQuote(config.mode),
+		"output=" + shellQuote(config.output),
+		"exit_code=" + strconv.Itoa(config.exitCode),
+		"failing=" + shellQuote(config.failing),
+		"capture=" + shellQuote(config.capture),
+		"",
+	}, "\n")
+
+	err = os.WriteFile(commandPath+".env", []byte(environment), 0o644)
 	if err != nil {
 		test.Fatal(err)
 	}
 
 	test.Setenv("PATH", directory+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	return logPath
+}
+
+func sharedScript(test *testing.T) string {
+	test.Helper()
+
+	sharedScriptOnce.Do(func() {
+		sharedScriptPath, sharedScriptError = writeSharedScript()
+	})
+
+	if sharedScriptError != nil {
+		test.Fatal(sharedScriptError)
+	}
+
+	return sharedScriptPath
+}
+
+func writeSharedScript() (string, error) {
+	cacheDirectory, err := os.UserCacheDir()
+	if err != nil {
+		return "", fmt.Errorf("find user cache directory: %w", err)
+	}
+
+	directory := filepath.Join(cacheDirectory, "devhosts", "commandtest")
+
+	err = os.MkdirAll(directory, 0o700)
+	if err != nil {
+		return "", fmt.Errorf("create shared fake script directory: %w", err)
+	}
+
+	err = os.Chmod(directory, 0o700)
+	if err != nil {
+		return "", fmt.Errorf("restrict shared fake script directory: %w", err)
+	}
+
+	hash := sha256.Sum256([]byte(fakeScript))
+	path := filepath.Join(directory, "fake-"+hex.EncodeToString(hash[:6]))
+
+	if isSharedScript(path) {
+		return path, nil
+	}
+
+	temporary, err := os.CreateTemp(directory, "fake-*")
+	if err != nil {
+		return "", fmt.Errorf("create shared fake script: %w", err)
+	}
+
+	_, err = temporary.WriteString(fakeScript)
+	closeError := temporary.Close()
+	if err != nil || closeError != nil {
+		os.Remove(temporary.Name())
+
+		return "", fmt.Errorf("write shared fake script: %w", errors.Join(err, closeError))
+	}
+
+	err = os.Chmod(temporary.Name(), 0o700)
+	if err != nil {
+		os.Remove(temporary.Name())
+
+		return "", fmt.Errorf("make shared fake script executable: %w", err)
+	}
+
+	err = os.Rename(temporary.Name(), path)
+	if err != nil {
+		os.Remove(temporary.Name())
+
+		return "", fmt.Errorf("install shared fake script: %w", err)
+	}
+
+	return path, nil
+}
+
+func isSharedScript(path string) bool {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+
+	return string(content) == fakeScript
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
