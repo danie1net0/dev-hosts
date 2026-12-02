@@ -137,7 +137,7 @@ func TestWriteDnsmasqConfig(test *testing.T) {
 		teeLogPath, captureDirectory := commandtest.InstallFakeTee(test, "")
 		dnsmasqLogPath := commandtest.InstallFakeCommand(test, "dnsmasq", 0)
 
-		err := writeDnsmasqConfig()
+		err := (&Debian{}).writeDnsmasqConfig()
 		if err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
@@ -200,7 +200,7 @@ func TestWriteDnsmasqConfig(test *testing.T) {
 			teeLogPath, _ := commandtest.InstallFakeTee(test, testCase.failingTeePath)
 			dnsmasqLogPath := commandtest.InstallFakeCommand(test, "dnsmasq", testCase.dnsmasqExitCode)
 
-			err := writeDnsmasqConfig()
+			err := (&Debian{}).writeDnsmasqConfig()
 
 			if errorMessage(err) != testCase.wantErrorMessage {
 				test.Errorf("error = %q, want %q", errorMessage(err), testCase.wantErrorMessage)
@@ -223,7 +223,7 @@ func TestWriteResolvedConfig(test *testing.T) {
 		installLogPath := commandtest.InstallFakeCommand(test, "install", 0)
 		teeLogPath, captureDirectory := commandtest.InstallFakeTee(test, "")
 
-		err := writeResolvedConfig()
+		err := (&Debian{}).writeResolvedConfig()
 		if err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
@@ -249,7 +249,7 @@ func TestWriteResolvedConfig(test *testing.T) {
 		commandtest.InstallFakeCommand(test, "install", 0)
 		commandtest.InstallFakeTee(test, "/etc/systemd/resolved.conf.d/devhosts.conf")
 
-		err := writeResolvedConfig()
+		err := (&Debian{}).writeResolvedConfig()
 
 		wantErrorMessage := "write config file /etc/systemd/resolved.conf.d/devhosts.conf: exit status 1"
 		if errorMessage(err) != wantErrorMessage {

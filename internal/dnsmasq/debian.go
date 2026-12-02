@@ -1,12 +1,9 @@
 package dnsmasq
 
 import (
-	"context"
 	"fmt"
 	"net"
 	"path/filepath"
-	"strings"
-	"time"
 
 	"gitlab.com/danie1net0/dev-hosts/internal/command"
 )
@@ -21,12 +18,9 @@ type Debian struct {
 }
 
 const (
-	dnsmasqAddress     = "127.0.0.1"
-	dnsmasqPort        = "5300"
 	dnsmasqConfigPath  = "/etc/dnsmasq.d/devhosts.conf"
 	resolvedConfigPath = "/etc/systemd/resolved.conf.d/devhosts.conf"
 	resolvConfPath     = "/etc/resolv.conf"
-	verificationHost   = "devhosts.test"
 )
 
 func NewDebian(apt Apt) *Debian {
@@ -40,8 +34,8 @@ func (debian *Debian) Configure() error {
 		debian.installResolved,
 		enableResolved,
 		checkResolvConfUsesResolved,
-		writeDnsmasqConfig,
-		writeResolvedConfig,
+		debian.writeDnsmasqConfig,
+		debian.writeResolvedConfig,
 		restartDnsmasq,
 		checkDnsmasqResolves,
 		restartResolved,
@@ -69,6 +63,28 @@ func (debian *Debian) installResolved() error {
 	return nil
 }
 
+func (debian *Debian) writeDnsmasqConfig() error {
+	if err := writeConfig(dnsmasqConfigPath, dnsmasqConfigLines()); err != nil {
+		return err
+	}
+
+	if err := command.RunAsRoot("dnsmasq", "--test", "--conf-file="+dnsmasqConfigPath); err != nil {
+		return fmt.Errorf("validate dnsmasq config: %w", err)
+	}
+
+	return nil
+}
+
+func (debian *Debian) writeResolvedConfig() error {
+	resolvedConfigLines := []string{
+		"[Resolve]",
+		"DNS=" + net.JoinHostPort(dnsmasqAddress, dnsmasqPort),
+		"Domains=~test",
+	}
+
+	return writeConfig(resolvedConfigPath, resolvedConfigLines)
+}
+
 func enableResolved() error {
 	if err := command.RunAsRoot("systemctl", "unmask", "systemd-resolved"); err != nil {
 		return fmt.Errorf("unmask systemd-resolved: %w", err)
@@ -94,51 +110,6 @@ func checkResolvConfUsesResolved() error {
 	return nil
 }
 
-func writeDnsmasqConfig() error {
-	dnsmasqConfigLines := []string{
-		"port=" + dnsmasqPort,
-		"listen-address=" + dnsmasqAddress,
-		"bind-interfaces",
-		"no-resolv",
-		"address=/.test/127.0.0.1",
-	}
-
-	if err := writeConfig(dnsmasqConfigPath, dnsmasqConfigLines); err != nil {
-		return err
-	}
-
-	if err := command.RunAsRoot("dnsmasq", "--test", "--conf-file="+dnsmasqConfigPath); err != nil {
-		return fmt.Errorf("validate dnsmasq config: %w", err)
-	}
-
-	return nil
-}
-
-func writeResolvedConfig() error {
-	resolvedConfigLines := []string{
-		"[Resolve]",
-		"DNS=" + net.JoinHostPort(dnsmasqAddress, dnsmasqPort),
-		"Domains=~test",
-	}
-
-	return writeConfig(resolvedConfigPath, resolvedConfigLines)
-}
-
-func writeConfig(path string, lines []string) error {
-	if err := command.InstallDirectory(filepath.Dir(path), "0755"); err != nil {
-		return fmt.Errorf("install directory for %s: %w", path, err)
-	}
-
-	lines = append(lines, "")
-	configContent := []byte(strings.Join(lines, "\n"))
-
-	if err := command.WriteFileAsRoot(path, configContent); err != nil {
-		return fmt.Errorf("write config file %s: %w", path, err)
-	}
-
-	return nil
-}
-
 func restartDnsmasq() error {
 	return restartService("dnsmasq")
 }
@@ -150,27 +121,6 @@ func restartResolved() error {
 func restartService(name string) error {
 	if err := command.RunAsRoot("systemctl", "restart", name); err != nil {
 		return fmt.Errorf("restart %s: %w", name, err)
-	}
-
-	return nil
-}
-
-func checkDnsmasqResolves() error {
-	resolver := &net.Resolver{
-		PreferGo: true,
-		Dial: func(dialContext context.Context, network, _ string) (net.Conn, error) {
-			dialer := net.Dialer{}
-
-			return dialer.DialContext(dialContext, network, net.JoinHostPort(dnsmasqAddress, dnsmasqPort))
-		},
-	}
-
-	resolverContext, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-
-	_, err := resolver.LookupHost(resolverContext, verificationHost)
-	if err != nil {
-		return fmt.Errorf("dnsmasq is not answering %s on %s:%s: %w", verificationHost, dnsmasqAddress, dnsmasqPort, err)
 	}
 
 	return nil

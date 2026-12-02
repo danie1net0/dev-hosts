@@ -5,13 +5,19 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"gitlab.com/danie1net0/dev-hosts/internal/command"
 )
+
+const resolverConfigPath = "/etc/resolver/test"
 
 type Brew interface {
 	Prefix() (string, error)
+	RestartService(service string) error
 }
 
 type Darwin struct {
+	brew                   Brew
 	dnsmasqConfigDirectory string
 	dnsmasqConfigPath      string
 	mainConfigPath         string
@@ -24,6 +30,7 @@ func NewDarwin(brew Brew) (*Darwin, error) {
 	}
 
 	return &Darwin{
+		brew:                   brew,
 		dnsmasqConfigDirectory: filepath.Join(prefix, "etc", "dnsmasq.d"),
 		dnsmasqConfigPath:      filepath.Join(prefix, "etc", "dnsmasq.d", "devhosts.conf"),
 		mainConfigPath:         filepath.Join(prefix, "etc", "dnsmasq.conf"),
@@ -33,6 +40,10 @@ func NewDarwin(brew Brew) (*Darwin, error) {
 func (darwin *Darwin) Configure() error {
 	steps := []func() error{
 		darwin.enableConfigDirectory,
+		darwin.writeDnsmasqConfig,
+		darwin.writeResolverConfig,
+		darwin.restartDnsmasq,
+		checkDnsmasqResolves,
 	}
 
 	for _, step := range steps {
@@ -70,6 +81,35 @@ func (darwin *Darwin) enableConfigDirectory() error {
 
 	if err := os.WriteFile(darwin.mainConfigPath, mainConfigContent, 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", darwin.mainConfigPath, err)
+	}
+
+	return nil
+}
+
+func (darwin *Darwin) writeDnsmasqConfig() error {
+	if err := os.WriteFile(darwin.dnsmasqConfigPath, configContent(dnsmasqConfigLines()), 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", darwin.dnsmasqConfigPath, err)
+	}
+
+	if err := command.RunSilently("dnsmasq", "--test", "--conf-file="+darwin.mainConfigPath); err != nil {
+		return fmt.Errorf("validate dnsmasq config: %w", err)
+	}
+
+	return nil
+}
+
+func (darwin *Darwin) writeResolverConfig() error {
+	resolverConfigLines := []string{
+		"nameserver " + dnsmasqAddress,
+		"port " + dnsmasqPort,
+	}
+
+	return writeConfig(resolverConfigPath, resolverConfigLines)
+}
+
+func (darwin *Darwin) restartDnsmasq() error {
+	if err := darwin.brew.RestartService("dnsmasq"); err != nil {
+		return fmt.Errorf("restart dnsmasq: %w", err)
 	}
 
 	return nil
