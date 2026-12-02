@@ -31,22 +31,10 @@ func (brew *fakeBrew) RestartService(service string) error {
 	return brew.restartError
 }
 
-func newTestDarwin(test *testing.T, mainConfigContent string) *Darwin {
+func newTestDarwin(test *testing.T) *Darwin {
 	test.Helper()
 
-	prefix := test.TempDir()
-
-	err := os.MkdirAll(filepath.Join(prefix, "etc"), 0o755)
-	if err != nil {
-		test.Fatal(err)
-	}
-
-	darwin, err := NewDarwin(&fakeBrew{prefix: prefix})
-	if err != nil {
-		test.Fatal(err)
-	}
-
-	err = os.WriteFile(darwin.mainConfigPath, []byte(mainConfigContent), 0o644)
+	darwin, err := NewDarwin(&fakeBrew{prefix: test.TempDir()})
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -100,166 +88,12 @@ func TestNewDarwin(test *testing.T) {
 	})
 }
 
-func TestDarwinEnableConfigDirectory(test *testing.T) {
-	testCases := []struct {
-		name        string
-		content     string
-		wantContent func(configDirectoryLine string) string
-	}{
-		{
-			name:    "appends conf-dir line to config ending with newline",
-			content: "# dnsmasq config\n",
-			wantContent: func(configDirectoryLine string) string {
-				return "# dnsmasq config\n" + configDirectoryLine + "\n"
-			},
-		},
-		{
-			name:    "adds missing newline before conf-dir line",
-			content: "port=53",
-			wantContent: func(configDirectoryLine string) string {
-				return "port=53\n" + configDirectoryLine + "\n"
-			},
-		},
-		{
-			name:    "writes only conf-dir line to empty config",
-			content: "",
-			wantContent: func(configDirectoryLine string) string {
-				return configDirectoryLine + "\n"
-			},
-		},
-		{
-			name:    "appends conf-dir line when only commented line exists",
-			content: "#conf-dir=/opt/homebrew/etc/dnsmasq.d/,*.conf\n",
-			wantContent: func(configDirectoryLine string) string {
-				return "#conf-dir=/opt/homebrew/etc/dnsmasq.d/,*.conf\n" + configDirectoryLine + "\n"
-			},
-		},
-	}
-
-	for _, testCase := range testCases {
-		test.Run(testCase.name, func(test *testing.T) {
-			darwin := newTestDarwin(test, testCase.content)
-			configDirectoryLine := "conf-dir=" + darwin.dnsmasqConfigDirectory + "/,*.conf"
-
-			err := darwin.enableConfigDirectory()
-			if err != nil {
-				test.Fatalf("unexpected error: %v", err)
-			}
-
-			want := testCase.wantContent(configDirectoryLine)
-			if got := readFile(test, darwin.mainConfigPath); got != want {
-				test.Errorf("main config = %q, want %q", got, want)
-			}
-
-			info, err := os.Stat(darwin.dnsmasqConfigDirectory)
-			if err != nil || !info.IsDir() {
-				test.Errorf("config directory %s was not created: %v", darwin.dnsmasqConfigDirectory, err)
-			}
-		})
-	}
-
-	test.Run("keeps config unchanged when conf-dir line already exists", func(test *testing.T) {
-		darwin := newTestDarwin(test, "")
-		content := "port=53\n  conf-dir=" + darwin.dnsmasqConfigDirectory + "/,*.conf  \n"
-
-		err := os.WriteFile(darwin.mainConfigPath, []byte(content), 0o644)
-		if err != nil {
-			test.Fatal(err)
-		}
-
-		err = darwin.enableConfigDirectory()
-		if err != nil {
-			test.Fatalf("unexpected error: %v", err)
-		}
-
-		if got := readFile(test, darwin.mainConfigPath); got != content {
-			test.Errorf("main config = %q, want unchanged %q", got, content)
-		}
-	})
-
-	test.Run("does not duplicate conf-dir line when run twice", func(test *testing.T) {
-		darwin := newTestDarwin(test, "# dnsmasq config\n")
-
-		for range 2 {
-			err := darwin.enableConfigDirectory()
-			if err != nil {
-				test.Fatalf("unexpected error: %v", err)
-			}
-		}
-
-		if count := strings.Count(readFile(test, darwin.mainConfigPath), "conf-dir="); count != 1 {
-			test.Errorf("conf-dir lines = %d, want 1", count)
-		}
-	})
-
-	test.Run("returns read error when main config is missing", func(test *testing.T) {
-		darwin := newTestDarwin(test, "")
-
-		err := os.Remove(darwin.mainConfigPath)
-		if err != nil {
-			test.Fatal(err)
-		}
-
-		err = darwin.enableConfigDirectory()
-
-		if !errors.Is(err, os.ErrNotExist) {
-			test.Errorf("error = %v, want %v", err, os.ErrNotExist)
-		}
-
-		wantPrefix := "read " + darwin.mainConfigPath + ": "
-		if !strings.HasPrefix(errorMessage(err), wantPrefix) {
-			test.Errorf("error = %q, want prefix %q", errorMessage(err), wantPrefix)
-		}
-	})
-
-	test.Run("returns directory error when config directory path is a file", func(test *testing.T) {
-		darwin := newTestDarwin(test, "")
-
-		err := os.WriteFile(darwin.dnsmasqConfigDirectory, nil, 0o644)
-		if err != nil {
-			test.Fatal(err)
-		}
-
-		err = darwin.enableConfigDirectory()
-
-		wantPrefix := "create " + darwin.dnsmasqConfigDirectory + ": "
-		if !strings.HasPrefix(errorMessage(err), wantPrefix) {
-			test.Errorf("error = %q, want prefix %q", errorMessage(err), wantPrefix)
-		}
-	})
-
-	test.Run("returns write error when main config is read only", func(test *testing.T) {
-		darwin := newTestDarwin(test, "# dnsmasq config\n")
-
-		err := os.Chmod(darwin.mainConfigPath, 0o444)
-		if err != nil {
-			test.Fatal(err)
-		}
-
-		err = darwin.enableConfigDirectory()
-
-		if !errors.Is(err, os.ErrPermission) {
-			test.Errorf("error = %v, want %v", err, os.ErrPermission)
-		}
-
-		wantPrefix := "write " + darwin.mainConfigPath + ": "
-		if !strings.HasPrefix(errorMessage(err), wantPrefix) {
-			test.Errorf("error = %q, want prefix %q", errorMessage(err), wantPrefix)
-		}
-	})
-}
-
 func TestDarwinWriteDnsmasqConfig(test *testing.T) {
-	test.Run("writes dnsmasq config and validates main config", func(test *testing.T) {
-		darwin := newTestDarwin(test, "")
+	test.Run("creates config directory, writes config and validates like brew service", func(test *testing.T) {
+		darwin := newTestDarwin(test)
 		dnsmasqLogPath := commandtest.InstallFakeCommand(test, "dnsmasq", 0)
 
-		err := os.MkdirAll(darwin.dnsmasqConfigDirectory, 0o755)
-		if err != nil {
-			test.Fatal(err)
-		}
-
-		err = darwin.writeDnsmasqConfig()
+		err := darwin.writeDnsmasqConfig()
 		if err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
@@ -282,14 +116,14 @@ func TestDarwinWriteDnsmasqConfig(test *testing.T) {
 			test.Errorf("config permission = %v, want not executable", info.Mode().Perm())
 		}
 
-		want := []string{"--test --conf-file=" + darwin.mainConfigPath}
+		want := []string{"--test --conf-file=" + darwin.mainConfigPath + " --conf-dir=" + darwin.dnsmasqConfigDirectory + ",*.conf"}
 		if got := commandtest.ReadCalls(test, dnsmasqLogPath); !reflect.DeepEqual(got, want) {
 			test.Errorf("dnsmasq calls = %v, want %v", got, want)
 		}
 	})
 
 	test.Run("replaces existing dnsmasq config", func(test *testing.T) {
-		darwin := newTestDarwin(test, "")
+		darwin := newTestDarwin(test)
 		commandtest.InstallFakeCommand(test, "dnsmasq", 0)
 
 		err := os.MkdirAll(darwin.dnsmasqConfigDirectory, 0o755)
@@ -312,15 +146,40 @@ func TestDarwinWriteDnsmasqConfig(test *testing.T) {
 		}
 	})
 
-	test.Run("returns write error without validating config", func(test *testing.T) {
-		darwin := newTestDarwin(test, "")
+	test.Run("returns directory error without writing config", func(test *testing.T) {
+		darwin := newTestDarwin(test)
 		dnsmasqLogPath := commandtest.InstallFakeCommand(test, "dnsmasq", 0)
 
-		err := darwin.writeDnsmasqConfig()
-
-		if !errors.Is(err, os.ErrNotExist) {
-			test.Errorf("error = %v, want %v", err, os.ErrNotExist)
+		err := os.MkdirAll(filepath.Dir(darwin.dnsmasqConfigDirectory), 0o755)
+		if err != nil {
+			test.Fatal(err)
 		}
+
+		err = os.WriteFile(darwin.dnsmasqConfigDirectory, nil, 0o644)
+		if err != nil {
+			test.Fatal(err)
+		}
+
+		err = darwin.writeDnsmasqConfig()
+
+		wantPrefix := "create " + darwin.dnsmasqConfigDirectory + ": "
+		if !strings.HasPrefix(errorMessage(err), wantPrefix) {
+			test.Errorf("error = %q, want prefix %q", errorMessage(err), wantPrefix)
+		}
+
+		commandtest.AssertNoCalls(test, dnsmasqLogPath)
+	})
+
+	test.Run("returns write error without validating config", func(test *testing.T) {
+		darwin := newTestDarwin(test)
+		dnsmasqLogPath := commandtest.InstallFakeCommand(test, "dnsmasq", 0)
+
+		err := os.MkdirAll(darwin.dnsmasqConfigPath, 0o755)
+		if err != nil {
+			test.Fatal(err)
+		}
+
+		err = darwin.writeDnsmasqConfig()
 
 		wantPrefix := "write " + darwin.dnsmasqConfigPath + ": "
 		if !strings.HasPrefix(errorMessage(err), wantPrefix) {
@@ -331,15 +190,10 @@ func TestDarwinWriteDnsmasqConfig(test *testing.T) {
 	})
 
 	test.Run("returns validation error with context", func(test *testing.T) {
-		darwin := newTestDarwin(test, "")
+		darwin := newTestDarwin(test)
 		commandtest.InstallFakeCommand(test, "dnsmasq", 1)
 
-		err := os.MkdirAll(darwin.dnsmasqConfigDirectory, 0o755)
-		if err != nil {
-			test.Fatal(err)
-		}
-
-		err = darwin.writeDnsmasqConfig()
+		err := darwin.writeDnsmasqConfig()
 
 		if wantErrorMessage := "validate dnsmasq config: exit status 1"; errorMessage(err) != wantErrorMessage {
 			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
@@ -431,7 +285,7 @@ func TestDarwinRestartDnsmasq(test *testing.T) {
 
 func TestDarwinConfigure(test *testing.T) {
 	test.Run("runs every step before resolution check in order", func(test *testing.T) {
-		darwin := newTestDarwin(test, "")
+		darwin := newTestDarwin(test)
 		brew := &fakeBrew{restartError: errors.New("stop before resolution check")}
 		darwin.brew = brew
 		dnsmasqLogPath := commandtest.InstallFakeCommand(test, "dnsmasq", 0)
@@ -445,17 +299,12 @@ func TestDarwinConfigure(test *testing.T) {
 			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
 		}
 
-		wantMainConfig := "conf-dir=" + darwin.dnsmasqConfigDirectory + "/,*.conf\n"
-		if got := readFile(test, darwin.mainConfigPath); got != wantMainConfig {
-			test.Errorf("main config = %q, want %q", got, wantMainConfig)
-		}
-
 		if got := readFile(test, darwin.dnsmasqConfigPath); !strings.HasPrefix(got, "port=5300\n") {
 			test.Errorf("dnsmasq config = %q, want devhosts config", got)
 		}
 
-		if got, want := commandtest.ReadCalls(test, dnsmasqLogPath), []string{"--test --conf-file=" + darwin.mainConfigPath}; !reflect.DeepEqual(got, want) {
-			test.Errorf("dnsmasq calls = %v, want %v", got, want)
+		if calls := commandtest.ReadCalls(test, dnsmasqLogPath); len(calls) != 1 || !strings.HasPrefix(calls[0], "--test ") {
+			test.Errorf("dnsmasq calls = %v, want one validation", calls)
 		}
 
 		if got, want := commandtest.ReadCalls(test, teeLogPath), []string{"/etc/resolver/test"}; !reflect.DeepEqual(got, want) {
@@ -467,21 +316,29 @@ func TestDarwinConfigure(test *testing.T) {
 		}
 	})
 
-	test.Run("stops at read error without writing anything", func(test *testing.T) {
-		darwin := newTestDarwin(test, "")
+	test.Run("stops at directory error without touching anything else", func(test *testing.T) {
+		darwin := newTestDarwin(test)
 		brew := &fakeBrew{}
 		darwin.brew = brew
 		dnsmasqLogPath := commandtest.InstallFakeCommand(test, "dnsmasq", 0)
 		commandtest.InstallPassthroughSudo(test)
 		teeLogPath, _ := commandtest.InstallFakeTee(test, "")
 
-		err := os.Remove(darwin.mainConfigPath)
+		err := os.MkdirAll(filepath.Dir(darwin.dnsmasqConfigDirectory), 0o755)
 		if err != nil {
 			test.Fatal(err)
 		}
 
-		if err := darwin.Configure(); !errors.Is(err, os.ErrNotExist) {
-			test.Errorf("error = %v, want %v", err, os.ErrNotExist)
+		err = os.WriteFile(darwin.dnsmasqConfigDirectory, nil, 0o644)
+		if err != nil {
+			test.Fatal(err)
+		}
+
+		err = darwin.Configure()
+
+		wantPrefix := "create " + darwin.dnsmasqConfigDirectory + ": "
+		if !strings.HasPrefix(errorMessage(err), wantPrefix) {
+			test.Errorf("error = %q, want prefix %q", errorMessage(err), wantPrefix)
 		}
 
 		commandtest.AssertNoCalls(test, dnsmasqLogPath)
@@ -493,7 +350,7 @@ func TestDarwinConfigure(test *testing.T) {
 	})
 
 	test.Run("stops at validation error without touching resolver or service", func(test *testing.T) {
-		darwin := newTestDarwin(test, "")
+		darwin := newTestDarwin(test)
 		brew := &fakeBrew{}
 		darwin.brew = brew
 		commandtest.InstallFakeCommand(test, "dnsmasq", 1)
