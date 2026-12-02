@@ -27,15 +27,21 @@ func checkDnsmasqResolves() error {
 		},
 	}
 
-	resolverContext, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	resolverContext, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	_, err := resolver.LookupHost(resolverContext, verificationHost)
-	if err != nil {
-		return fmt.Errorf("dnsmasq is not answering %s on %s:%s: %w", verificationHost, dnsmasqAddress, dnsmasqPort, err)
-	}
+	for {
+		_, err := resolver.LookupHost(resolverContext, verificationHost)
+		if err == nil {
+			return nil
+		}
 
-	return nil
+		select {
+		case <-resolverContext.Done():
+			return fmt.Errorf("dnsmasq is not answering %s on %s:%s: %w", verificationHost, dnsmasqAddress, dnsmasqPort, err)
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }
 
 func dnsmasqConfigLines() []string {
