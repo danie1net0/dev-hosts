@@ -5,14 +5,16 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"time"
+
+	"gitlab.com/danie1net0/dev-hosts/internal/command"
 )
 
 const (
 	frankenphpBinaryName       = "frankenphp"
 	sitesDirectoryRelativePath = ".config/devhosts/sites"
-	caddyfileRelativePath      = "etc/Caddyfile"
 	httpAddress                = "127.0.0.1:80"
 	adminAddress               = "127.0.0.1:2019"
 	adminConfigURL             = "http://" + adminAddress + "/config/"
@@ -30,6 +32,22 @@ func caddyfileLines(sitesDirectory string) []string {
 
 func configContent(lines []string) []byte {
 	return []byte(strings.Join(lines, "\n") + "\n")
+}
+
+func makeSitesDirectory(sitesDirectory string) error {
+	if err := os.MkdirAll(sitesDirectory, 0o755); err != nil {
+		return fmt.Errorf("create sites directory: %w", err)
+	}
+
+	return nil
+}
+
+func validateCaddyfile(path string) error {
+	if err := command.RunSilently(frankenphpBinaryName, "validate", "--config", path); err != nil {
+		return fmt.Errorf("validate caddyfile: %w", err)
+	}
+
+	return nil
 }
 
 func checkFrankenPHPResponds() error {

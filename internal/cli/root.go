@@ -91,9 +91,15 @@ func buildDarwinServices() (setup.Services, error) {
 
 func buildDebianServices() (setup.Services, error) {
 	apt := packagemanager.NewApt()
+	systemd := system.NewSystemd()
+
+	frankenphpDebian, err := frankenphp.NewDebian(apt, systemd)
+	if err != nil {
+		return setup.Services{}, err
+	}
 
 	return setup.Services{
-		WebServer: frankenphp.NewDebian(apt),
-		DNSMasq:   dnsmasq.NewDebian(apt),
+		WebServer: frankenphpDebian,
+		DNSMasq:   dnsmasq.NewDebian(apt, systemd),
 	}, nil
 }

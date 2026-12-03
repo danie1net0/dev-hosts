@@ -8,9 +8,12 @@ import (
 
 	"gitlab.com/danie1net0/dev-hosts/internal/command/commandtest"
 	"gitlab.com/danie1net0/dev-hosts/internal/packagemanager"
+	"gitlab.com/danie1net0/dev-hosts/internal/system"
 )
 
 var _ Apt = (*packagemanager.Apt)(nil)
+
+var _ Systemd = (*system.Systemd)(nil)
 
 type fakeApt struct {
 	installed    bool
@@ -28,6 +31,31 @@ func (apt *fakeApt) Install(packages ...string) error {
 	apt.calls = append(apt.calls, "install: "+strings.Join(packages, " "))
 
 	return apt.installError
+}
+
+type fakeSystemd struct {
+	restartError error
+	unmaskError  error
+	enableError  error
+	calls        []string
+}
+
+func (systemd *fakeSystemd) RestartService(service string) error {
+	systemd.calls = append(systemd.calls, "restart: "+service)
+
+	return systemd.restartError
+}
+
+func (systemd *fakeSystemd) UnmaskService(service string) error {
+	systemd.calls = append(systemd.calls, "unmask: "+service)
+
+	return systemd.unmaskError
+}
+
+func (systemd *fakeSystemd) EnableService(service string) error {
+	systemd.calls = append(systemd.calls, "enable: "+service)
+
+	return systemd.enableError
 }
 
 func errorMessage(err error) string {
@@ -81,7 +109,7 @@ func TestDebianInstallPackages(test *testing.T) {
 
 		for _, testCase := range testCases {
 			test.Run(testCase.name, func(test *testing.T) {
-				err := packageStep.install(NewDebian(testCase.apt))
+				err := packageStep.install(NewDebian(testCase.apt, &fakeSystemd{}))
 
 				if !errors.Is(err, testCase.wantError) {
 					test.Errorf("error = %v, want %v", err, testCase.wantError)
@@ -99,46 +127,53 @@ func TestDebianInstallPackages(test *testing.T) {
 	}
 }
 
-func TestEnableResolved(test *testing.T) {
+func TestDebianEnableResolved(test *testing.T) {
+	unmaskError := errors.New("unmask failed")
+	enableError := errors.New("enable failed")
+
 	testCases := []struct {
 		name             string
-		failingArguments string
+		systemd          *fakeSystemd
 		wantCalls        []string
+		wantError        error
 		wantErrorMessage string
 	}{
 		{
-			name:      "unmasks systemd-resolved before enabling and starting it",
-			wantCalls: []string{"unmask systemd-resolved", "enable --now systemd-resolved"},
+			name:      "unmasks systemd-resolved before enabling it",
+			systemd:   &fakeSystemd{},
+			wantCalls: []string{"unmask: systemd-resolved", "enable: systemd-resolved"},
 		},
 		{
 			name:             "returns unmask error without enabling",
-			failingArguments: "unmask systemd-resolved",
-			wantCalls:        []string{"unmask systemd-resolved"},
-			wantErrorMessage: "unmask systemd-resolved: exit status 1",
+			systemd:          &fakeSystemd{unmaskError: unmaskError},
+			wantCalls:        []string{"unmask: systemd-resolved"},
+			wantError:        unmaskError,
+			wantErrorMessage: "unmask systemd-resolved: unmask failed",
 		},
 		{
 			name:             "returns enable error with context",
-			failingArguments: "enable --now systemd-resolved",
-			wantCalls:        []string{"unmask systemd-resolved", "enable --now systemd-resolved"},
-			wantErrorMessage: "enable systemd-resolved: exit status 1",
+			systemd:          &fakeSystemd{enableError: enableError},
+			wantCalls:        []string{"unmask: systemd-resolved", "enable: systemd-resolved"},
+			wantError:        enableError,
+			wantErrorMessage: "enable systemd-resolved: enable failed",
 		},
 	}
 
 	for _, testCase := range testCases {
 		test.Run(testCase.name, func(test *testing.T) {
-			commandtest.InstallPassthroughSudo(test)
-			systemctlLogPath := commandtest.InstallFakeCommandFailingOn(test, "systemctl", testCase.failingArguments)
+			err := (&Debian{systemd: testCase.systemd}).enableResolved()
 
-			err := enableResolved()
+			if !errors.Is(err, testCase.wantError) {
+				test.Errorf("error = %v, want %v", err, testCase.wantError)
+			}
 
 			if errorMessage(err) != testCase.wantErrorMessage {
 				test.Errorf("error = %q, want %q", errorMessage(err), testCase.wantErrorMessage)
 			}
 
-			if got := commandtest.ReadCalls(test, systemctlLogPath); !reflect.DeepEqual(got, testCase.wantCalls) {
-				test.Errorf("systemctl calls = %v, want %v", got, testCase.wantCalls)
+			if !reflect.DeepEqual(testCase.systemd.calls, testCase.wantCalls) {
+				test.Errorf("systemd calls = %q, want %q", testCase.systemd.calls, testCase.wantCalls)
 			}
-
 		})
 	}
 }
@@ -271,48 +306,49 @@ func TestWriteResolvedConfig(test *testing.T) {
 	})
 }
 
-func TestRestartServices(test *testing.T) {
+func TestDebianRestartServices(test *testing.T) {
+	restartError := errors.New("exit status 1")
+
 	testCases := []struct {
 		name             string
-		restart          func() error
-		wantArguments    string
+		restart          func(debian *Debian) error
+		wantCall         string
 		wantErrorMessage string
 	}{
 		{
 			name:             "restarts dnsmasq",
-			restart:          restartDnsmasq,
-			wantArguments:    "restart dnsmasq",
+			restart:          (*Debian).restartDnsmasq,
+			wantCall:         "restart: dnsmasq",
 			wantErrorMessage: "restart dnsmasq: exit status 1",
 		},
 		{
 			name:             "restarts systemd-resolved",
-			restart:          restartResolved,
-			wantArguments:    "restart systemd-resolved",
+			restart:          (*Debian).restartResolved,
+			wantCall:         "restart: systemd-resolved",
 			wantErrorMessage: "restart systemd-resolved: exit status 1",
 		},
 	}
 
 	for _, testCase := range testCases {
 		test.Run(testCase.name, func(test *testing.T) {
-			commandtest.InstallPassthroughSudo(test)
-			systemctlLogPath := commandtest.InstallFakeCommand(test, "systemctl", 0)
+			systemd := &fakeSystemd{}
 
-			err := testCase.restart()
+			err := testCase.restart(&Debian{systemd: systemd})
 			if err != nil {
 				test.Fatalf("unexpected error: %v", err)
 			}
 
-			if got, want := commandtest.ReadCalls(test, systemctlLogPath), []string{testCase.wantArguments}; !reflect.DeepEqual(got, want) {
-				test.Errorf("systemctl calls = %v, want %v", got, want)
+			if want := []string{testCase.wantCall}; !reflect.DeepEqual(systemd.calls, want) {
+				test.Errorf("systemd calls = %q, want %q", systemd.calls, want)
 			}
-
 		})
 
 		test.Run(testCase.name+" returns error with context", func(test *testing.T) {
-			commandtest.InstallPassthroughSudo(test)
-			commandtest.InstallFakeCommand(test, "systemctl", 1)
+			err := testCase.restart(&Debian{systemd: &fakeSystemd{restartError: restartError}})
 
-			err := testCase.restart()
+			if !errors.Is(err, restartError) {
+				test.Errorf("error = %v, want %v", err, restartError)
+			}
 
 			if errorMessage(err) != testCase.wantErrorMessage {
 				test.Errorf("error = %q, want %q", errorMessage(err), testCase.wantErrorMessage)
@@ -350,10 +386,9 @@ func TestDebianConfigure(test *testing.T) {
 	test.Run("installs dnsmasq first and stops at install error without touching services", func(test *testing.T) {
 		installError := errors.New("apt failed")
 		apt := &fakeApt{installError: installError}
-		commandtest.InstallPassthroughSudo(test)
-		systemctlLogPath := commandtest.InstallFakeCommand(test, "systemctl", 0)
+		systemd := &fakeSystemd{}
 
-		err := NewDebian(apt).Configure()
+		err := NewDebian(apt, systemd).Configure()
 
 		if !errors.Is(err, installError) {
 			test.Errorf("error = %v, want %v", err, installError)
@@ -363,16 +398,18 @@ func TestDebianConfigure(test *testing.T) {
 			test.Errorf("apt calls = %q, want %q", apt.calls, want)
 		}
 
-		commandtest.AssertNoCalls(test, systemctlLogPath)
+		if len(systemd.calls) != 0 {
+			test.Errorf("systemd calls = %q, want none", systemd.calls)
+		}
 	})
 
 	test.Run("stops at enable error without writing configs", func(test *testing.T) {
+		systemd := &fakeSystemd{enableError: errors.New("exit status 1")}
 		commandtest.InstallPassthroughSudo(test)
-		commandtest.InstallFakeCommandFailingOn(test, "systemctl", "enable --now systemd-resolved")
 		installLogPath := commandtest.InstallFakeCommand(test, "install", 0)
 		teeLogPath, _ := commandtest.InstallFakeTee(test, "")
 
-		err := NewDebian(&fakeApt{installed: true}).Configure()
+		err := NewDebian(&fakeApt{installed: true}, systemd).Configure()
 
 		if wantErrorMessage := "enable systemd-resolved: exit status 1"; errorMessage(err) != wantErrorMessage {
 			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
@@ -380,5 +417,9 @@ func TestDebianConfigure(test *testing.T) {
 
 		commandtest.AssertNoCalls(test, installLogPath)
 		commandtest.AssertNoCalls(test, teeLogPath)
+
+		if want := []string{"unmask: systemd-resolved", "enable: systemd-resolved"}; !reflect.DeepEqual(systemd.calls, want) {
+			test.Errorf("systemd calls = %q, want %q", systemd.calls, want)
+		}
 	})
 }

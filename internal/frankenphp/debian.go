@@ -2,16 +2,24 @@ package frankenphp
 
 import (
 	"fmt"
+	"os"
+	"os/user"
+	"path/filepath"
 
+	"gitlab.com/danie1net0/dev-hosts/internal/command"
 	"gitlab.com/danie1net0/dev-hosts/internal/packagemanager"
 )
 
 const (
-	frankenphpPackage = "frankenphp"
-	phpVersion        = "86"
-	repositoryURL     = "https://pkg.henderkes.com/api/packages/" + phpVersion + "/debian"
-	repositoryKeyURL  = repositoryURL + "/repository.key"
-	nssPackage        = "libnss3-tools"
+	frankenphpPackage    = "frankenphp"
+	frankenphpBinaryPath = "/usr/bin/frankenphp"
+	phpVersion           = "86"
+	repositoryURL        = "https://pkg.henderkes.com/api/packages/" + phpVersion + "/debian"
+	repositoryKeyURL     = repositoryURL + "/repository.key"
+	nssPackage           = "libnss3-tools"
+	caddyfileDirectory   = "/etc/devhosts"
+	caddyfilePath        = caddyfileDirectory + "/Caddyfile"
+	systemdConfigPath    = "/etc/systemd/system/frankenphp.service.d/devhosts.conf"
 )
 
 type Apt interface {
@@ -20,14 +28,29 @@ type Apt interface {
 	AddRepository(repository packagemanager.Repository) error
 }
 
-type Debian struct {
-	apt Apt
+type Systemd interface {
+	StartService(service string) error
+	StopService(service string) error
+	DaemonReload() error
 }
 
-func NewDebian(apt Apt) *Debian {
-	return &Debian{
-		apt: apt,
+type Debian struct {
+	apt            Apt
+	systemd        Systemd
+	sitesDirectory string
+}
+
+func NewDebian(apt Apt, systemd Systemd) (*Debian, error) {
+	homePath, err := os.UserHomeDir()
+	if err != nil {
+		return nil, fmt.Errorf("get user home directory: %w", err)
 	}
+
+	return &Debian{
+		apt:            apt,
+		systemd:        systemd,
+		sitesDirectory: filepath.Join(homePath, sitesDirectoryRelativePath),
+	}, nil
 }
 
 func (debian *Debian) Install() error {
@@ -52,8 +75,23 @@ func (debian *Debian) Install() error {
 }
 
 func (debian *Debian) Configure() error {
-	if err := debian.installNSS(); err != nil {
-		return err
+	steps := []func() error{
+		debian.installNSS,
+		debian.makeSitesDirectory,
+		debian.writeCaddyfile,
+		debian.validateCaddyfile,
+		debian.writeSystemdConfig,
+		debian.daemonReload,
+		debian.stopFrankenPHP,
+		checkPortsAvailability,
+		debian.startFrankenPHP,
+		checkFrankenPHPResponds,
+	}
+
+	for _, step := range steps {
+		if err := step(); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -66,6 +104,87 @@ func (debian *Debian) installNSS() error {
 
 	if err := debian.apt.Install(nssPackage); err != nil {
 		return fmt.Errorf("install %s: %w", nssPackage, err)
+	}
+
+	return nil
+}
+
+func (debian *Debian) writeCaddyfile() error {
+	if err := command.InstallDirectory(caddyfileDirectory, "0755"); err != nil {
+		return fmt.Errorf("install directory for %s: %w", caddyfileDirectory, err)
+	}
+
+	if err := command.WriteFileAsRoot(caddyfilePath, configContent(caddyfileLines(debian.sitesDirectory))); err != nil {
+		return fmt.Errorf("write config file %s: %w", caddyfilePath, err)
+	}
+
+	return nil
+}
+
+func (debian *Debian) makeSitesDirectory() error {
+	return makeSitesDirectory(debian.sitesDirectory)
+}
+
+func (debian *Debian) validateCaddyfile() error {
+	return validateCaddyfile(caddyfilePath)
+}
+
+func (debian *Debian) writeSystemdConfig() error {
+	currentUser, err := user.Current()
+	if err != nil {
+		return fmt.Errorf("get current user: %w", err)
+	}
+
+	group, err := user.LookupGroupId(currentUser.Gid)
+	if err != nil {
+		return fmt.Errorf("get current user group: %w", err)
+	}
+
+	systemdConfigDirectory := filepath.Dir(systemdConfigPath)
+
+	if err := command.InstallDirectory(systemdConfigDirectory, "0755"); err != nil {
+		return fmt.Errorf("install directory for %s: %w", systemdConfigDirectory, err)
+	}
+
+	systemdConfigLines := []string{
+		"[Service]",
+		"User=" + currentUser.Username,
+		"Group=" + group.Name,
+		"ProtectHome=false",
+		"ExecStartPre=",
+		"ExecStartPre=" + fmt.Sprintf("%s validate --config %s", frankenphpBinaryPath, caddyfilePath),
+		"ExecStart=",
+		"ExecStart=" + fmt.Sprintf("%s run --environ --config %s", frankenphpBinaryPath, caddyfilePath),
+		"ExecReload=",
+		"ExecReload=" + fmt.Sprintf("%s reload --config %s --force", frankenphpBinaryPath, caddyfilePath),
+	}
+
+	if err := command.WriteFileAsRoot(systemdConfigPath, configContent(systemdConfigLines)); err != nil {
+		return fmt.Errorf("write frankenphp systemd config: %w", err)
+	}
+
+	return nil
+}
+
+func (debian *Debian) daemonReload() error {
+	if err := debian.systemd.DaemonReload(); err != nil {
+		return fmt.Errorf("daemon reload: %w", err)
+	}
+
+	return nil
+}
+
+func (debian *Debian) stopFrankenPHP() error {
+	if err := debian.systemd.StopService(frankenphpPackage); err != nil {
+		return fmt.Errorf("stop frankenphp: %w", err)
+	}
+
+	return nil
+}
+
+func (debian *Debian) startFrankenPHP() error {
+	if err := debian.systemd.StartService(frankenphpPackage); err != nil {
+		return fmt.Errorf("start frankenphp: %w", err)
 	}
 
 	return nil

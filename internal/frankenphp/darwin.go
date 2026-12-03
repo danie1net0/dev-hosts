@@ -4,14 +4,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-
-	"gitlab.com/danie1net0/dev-hosts/internal/command"
 )
 
 const (
-	phpZTSFormula     = "shivammathur/php/php-zts"
-	frankenphpFormula = "dunglas/frankenphp/frankenphp"
-	nssFormula        = "nss"
+	phpZTSFormula         = "shivammathur/php/php-zts"
+	frankenphpFormula     = "dunglas/frankenphp/frankenphp"
+	nssFormula            = "nss"
+	caddyfileRelativePath = "etc/Caddyfile"
 )
 
 type Brew interface {
@@ -108,19 +107,11 @@ func (darwin *Darwin) writeCaddyfile() error {
 }
 
 func (darwin *Darwin) makeSitesDirectory() error {
-	if err := os.MkdirAll(darwin.sitesDirectory, 0o755); err != nil {
-		return fmt.Errorf("create sites directory: %w", err)
-	}
-
-	return nil
+	return makeSitesDirectory(darwin.sitesDirectory)
 }
 
 func (darwin *Darwin) validateCaddyfile() error {
-	if err := command.RunSilently(frankenphpBinaryName, "validate", "--config", darwin.caddyfilePath); err != nil {
-		return fmt.Errorf("validate caddyfile: %w", err)
-	}
-
-	return nil
+	return validateCaddyfile(darwin.caddyfilePath)
 }
 
 func (darwin *Darwin) stopFrankenPHP() error {

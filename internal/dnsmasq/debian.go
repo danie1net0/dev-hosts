@@ -13,8 +13,15 @@ type Apt interface {
 	IsInstalled(packageName string) bool
 }
 
+type Systemd interface {
+	RestartService(service string) error
+	UnmaskService(service string) error
+	EnableService(service string) error
+}
+
 type Debian struct {
-	apt Apt
+	apt     Apt
+	systemd Systemd
 }
 
 const (
@@ -23,9 +30,10 @@ const (
 	resolvConfPath     = "/etc/resolv.conf"
 )
 
-func NewDebian(apt Apt) *Debian {
+func NewDebian(apt Apt, systemd Systemd) *Debian {
 	return &Debian{
-		apt: apt,
+		apt:     apt,
+		systemd: systemd,
 	}
 }
 
@@ -33,13 +41,13 @@ func (debian *Debian) Configure() error {
 	steps := []func() error{
 		debian.installDnsmasq,
 		debian.installResolved,
-		enableResolved,
+		debian.enableResolved,
 		checkResolvConfUsesResolved,
 		debian.writeDnsmasqConfig,
 		debian.writeResolvedConfig,
-		restartDnsmasq,
+		debian.restartDnsmasq,
 		checkDnsmasqResolves,
-		restartResolved,
+		debian.restartResolved,
 		verifyDNSResolution,
 	}
 
@@ -58,6 +66,18 @@ func (debian *Debian) installDnsmasq() error {
 
 func (debian *Debian) installResolved() error {
 	return debian.installPackage("systemd-resolved")
+}
+
+func (debian *Debian) enableResolved() error {
+	if err := debian.systemd.UnmaskService("systemd-resolved"); err != nil {
+		return fmt.Errorf("unmask systemd-resolved: %w", err)
+	}
+
+	if err := debian.systemd.EnableService("systemd-resolved"); err != nil {
+		return fmt.Errorf("enable systemd-resolved: %w", err)
+	}
+
+	return nil
 }
 
 func (debian *Debian) installPackage(name string) error {
@@ -94,13 +114,17 @@ func (debian *Debian) writeResolvedConfig() error {
 	return writeConfig(resolvedConfigPath, resolvedConfigLines)
 }
 
-func enableResolved() error {
-	if err := command.RunAsRoot("systemctl", "unmask", "systemd-resolved"); err != nil {
-		return fmt.Errorf("unmask systemd-resolved: %w", err)
+func (debian *Debian) restartDnsmasq() error {
+	if err := debian.systemd.RestartService("dnsmasq"); err != nil {
+		return fmt.Errorf("restart dnsmasq: %w", err)
 	}
 
-	if err := command.RunAsRoot("systemctl", "enable", "--now", "systemd-resolved"); err != nil {
-		return fmt.Errorf("enable systemd-resolved: %w", err)
+	return nil
+}
+
+func (debian *Debian) restartResolved() error {
+	if err := debian.systemd.RestartService("systemd-resolved"); err != nil {
+		return fmt.Errorf("restart systemd-resolved: %w", err)
 	}
 
 	return nil
@@ -114,22 +138,6 @@ func checkResolvConfUsesResolved() error {
 
 	if target != "/run/systemd/resolve/stub-resolv.conf" {
 		return fmt.Errorf("%s points to %s, not to systemd-resolved", resolvConfPath, target)
-	}
-
-	return nil
-}
-
-func restartDnsmasq() error {
-	return restartService("dnsmasq")
-}
-
-func restartResolved() error {
-	return restartService("systemd-resolved")
-}
-
-func restartService(name string) error {
-	if err := command.RunAsRoot("systemctl", "restart", name); err != nil {
-		return fmt.Errorf("restart %s: %w", name, err)
 	}
 
 	return nil
