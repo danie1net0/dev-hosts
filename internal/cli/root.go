@@ -78,8 +78,13 @@ func buildDarwinServices() (setup.Services, error) {
 		return setup.Services{}, err
 	}
 
+	frankenphpDarwin, err := frankenphp.NewDarwin(brew)
+	if err != nil {
+		return setup.Services{}, err
+	}
+
 	return setup.Services{
-		WebServer: frankenphp.NewDarwin(brew),
+		WebServer: frankenphpDarwin,
 		DNSMasq:   dnsmasqDarwin,
 	}, nil
 }

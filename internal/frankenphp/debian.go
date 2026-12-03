@@ -52,20 +52,20 @@ func (debian *Debian) Install() error {
 }
 
 func (debian *Debian) Configure() error {
-	if err := debian.installNss(nssPackage); err != nil {
+	if err := debian.installNSS(); err != nil {
 		return err
 	}
 
 	return nil
 }
 
-func (debian *Debian) installNss(packageName string) error {
-	if debian.apt.IsInstalled(packageName) {
+func (debian *Debian) installNSS() error {
+	if debian.apt.IsInstalled(nssPackage) {
 		return nil
 	}
 
-	if err := debian.apt.Install(packageName); err != nil {
-		return fmt.Errorf("install %s: %w", packageName, err)
+	if err := debian.apt.Install(nssPackage); err != nil {
+		return fmt.Errorf("install %s: %w", nssPackage, err)
 	}
 
 	return nil

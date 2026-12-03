@@ -46,6 +46,14 @@ func (brew *Brew) Prefix() (string, error) {
 	return strings.TrimSpace(prefix), nil
 }
 
+func (brew *Brew) StopService(service string) error {
+	return command.RunSilently(brew.Name(), "services", "stop", service)
+}
+
+func (brew *Brew) StartService(service string) error {
+	return command.RunSilently(brew.Name(), "services", "start", service)
+}
+
 func (brew *Brew) RestartService(service string) error {
 	return command.RunSilently(brew.Name(), "services", "restart", service)
 }

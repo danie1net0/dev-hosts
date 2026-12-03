@@ -215,3 +215,47 @@ func TestBrewRestartService(test *testing.T) {
 		}
 	})
 }
+
+func TestBrewStopService(test *testing.T) {
+	test.Run("runs brew services stop with service name", func(test *testing.T) {
+		logPath := commandtest.InstallFakeCommand(test, "brew", 0)
+
+		if err := NewBrew().StopService("frankenphp"); err != nil {
+			test.Fatalf("unexpected error: %v", err)
+		}
+
+		if got, want := commandtest.ReadCalls(test, logPath), []string{"services stop frankenphp"}; !reflect.DeepEqual(got, want) {
+			test.Errorf("brew calls = %v, want %v", got, want)
+		}
+	})
+
+	test.Run("returns exit error when brew fails", func(test *testing.T) {
+		commandtest.InstallFakeCommand(test, "brew", 1)
+
+		if _, ok := errors.AsType[*exec.ExitError](NewBrew().StopService("frankenphp")); !ok {
+			test.Error("error is not *exec.ExitError")
+		}
+	})
+}
+
+func TestBrewStartService(test *testing.T) {
+	test.Run("runs brew services start with service name", func(test *testing.T) {
+		logPath := commandtest.InstallFakeCommand(test, "brew", 0)
+
+		if err := NewBrew().StartService("frankenphp"); err != nil {
+			test.Fatalf("unexpected error: %v", err)
+		}
+
+		if got, want := commandtest.ReadCalls(test, logPath), []string{"services start frankenphp"}; !reflect.DeepEqual(got, want) {
+			test.Errorf("brew calls = %v, want %v", got, want)
+		}
+	})
+
+	test.Run("returns exit error when brew fails", func(test *testing.T) {
+		commandtest.InstallFakeCommand(test, "brew", 1)
+
+		if _, ok := errors.AsType[*exec.ExitError](NewBrew().StartService("frankenphp")); !ok {
+			test.Error("error is not *exec.ExitError")
+		}
+	})
+}
