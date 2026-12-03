@@ -2,12 +2,11 @@ package setup
 
 import (
 	"fmt"
-
-	"gitlab.com/danie1net0/dev-hosts/internal/system"
 )
 
 type WebServer interface {
 	Install() error
+	Configure() error
 }
 
 type DNSMasq interface {
@@ -20,9 +19,8 @@ type Services struct {
 }
 
 type Install struct {
-	operatingSystem *system.OperatingSystem
-	reporter        Reporter
-	services        Services
+	reporter Reporter
+	services Services
 }
 
 type step struct {
@@ -31,21 +29,15 @@ type step struct {
 	run              func() error
 }
 
-func NewInstall(operatingSystem *system.OperatingSystem, reporter Reporter, services Services) *Install {
+func NewInstall(reporter Reporter, services Services) *Install {
 	return &Install{
-		operatingSystem: operatingSystem,
-		reporter:        reporter,
-		services:        services,
+		reporter: reporter,
+		services: services,
 	}
 }
 
 func (install *Install) Execute() error {
 	steps := []step{
-		{
-			description:      "Installing required packages",
-			errorDescription: "install required packages",
-			run:              install.installPackages,
-		},
 		{
 			description:      "Installing FrankenPHP",
 			errorDescription: "install frankenphp",
@@ -55,6 +47,11 @@ func (install *Install) Execute() error {
 			description:      "Setting up DNSMasq",
 			errorDescription: "set up dnsmasq",
 			run:              install.services.DNSMasq.Configure,
+		},
+		{
+			description:      "Setting up FrankenPHP and certificates",
+			errorDescription: "set up frankenphp and certificates",
+			run:              install.services.WebServer.Configure,
 		},
 	}
 
@@ -70,8 +67,4 @@ func (install *Install) Execute() error {
 	}
 
 	return nil
-}
-
-func (install *Install) installPackages() error {
-	return install.operatingSystem.Install("dnsmasq", "mkcert")
 }

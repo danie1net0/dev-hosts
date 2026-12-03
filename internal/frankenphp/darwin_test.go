@@ -119,3 +119,51 @@ func TestDarwinInstall(test *testing.T) {
 		})
 	}
 }
+
+func TestDarwinConfigure(test *testing.T) {
+	installError := errors.New("nss failed")
+
+	testCases := []struct {
+		name             string
+		brew             *fakeBrew
+		wantCalls        []string
+		wantError        error
+		wantErrorMessage string
+	}{
+		{
+			name:      "installs nss when missing",
+			brew:      &fakeBrew{},
+			wantCalls: []string{"is installed: nss", "install: nss"},
+		},
+		{
+			name:      "skips nss install when already installed",
+			brew:      &fakeBrew{installed: true},
+			wantCalls: []string{"is installed: nss"},
+		},
+		{
+			name:             "returns nss install error with context",
+			brew:             &fakeBrew{installError: installError},
+			wantCalls:        []string{"is installed: nss", "install: nss"},
+			wantError:        installError,
+			wantErrorMessage: "install nss: nss failed",
+		},
+	}
+
+	for _, testCase := range testCases {
+		test.Run(testCase.name, func(test *testing.T) {
+			err := NewDarwin(testCase.brew).Configure()
+
+			if !errors.Is(err, testCase.wantError) {
+				test.Errorf("error = %v, want %v", err, testCase.wantError)
+			}
+
+			if errorMessage(err) != testCase.wantErrorMessage {
+				test.Errorf("error = %q, want %q", errorMessage(err), testCase.wantErrorMessage)
+			}
+
+			if !reflect.DeepEqual(testCase.brew.calls, testCase.wantCalls) {
+				test.Errorf("calls = %q, want %q", testCase.brew.calls, testCase.wantCalls)
+			}
+		})
+	}
+}

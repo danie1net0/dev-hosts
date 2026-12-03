@@ -12,9 +12,10 @@ import (
 )
 
 const (
-	dnsmasqAddress   = "127.0.0.1"
-	dnsmasqPort      = "5300"
-	verificationHost = "devhosts.test"
+	dnsmasqPackageName = "dnsmasq"
+	dnsmasqAddress     = "127.0.0.1"
+	dnsmasqPort        = "5300"
+	verificationHost   = "devhosts.test"
 )
 
 func checkDnsmasqResolves() error {

@@ -5,9 +5,6 @@ import (
 	"reflect"
 	"slices"
 	"testing"
-
-	"gitlab.com/danie1net0/dev-hosts/internal/packagemanager/packagemanagertest"
-	"gitlab.com/danie1net0/dev-hosts/internal/system"
 )
 
 type fakeReporter struct {
@@ -23,23 +20,30 @@ func (reporter *fakeReporter) StepFinished(description string) {
 }
 
 type fakeWebServer struct {
-	installError error
-	calls        int
+	installError   error
+	configureError error
+	calls          *[]string
 }
 
 func (webServer *fakeWebServer) Install() error {
-	webServer.calls++
+	*webServer.calls = append(*webServer.calls, "web server install")
 
 	return webServer.installError
 }
 
+func (webServer *fakeWebServer) Configure() error {
+	*webServer.calls = append(*webServer.calls, "web server configure")
+
+	return webServer.configureError
+}
+
 type fakeDNSMasq struct {
 	configureError error
-	calls          int
+	calls          *[]string
 }
 
 func (dnsMasq *fakeDNSMasq) Configure() error {
-	dnsMasq.calls++
+	*dnsMasq.calls = append(*dnsMasq.calls, "dnsmasq configure")
 
 	return dnsMasq.configureError
 }
@@ -53,114 +57,80 @@ func errorMessage(err error) string {
 }
 
 func TestInstallExecute(test *testing.T) {
-	installError := errors.New("install failed")
-	webServerError := errors.New("download failed")
+	installError := errors.New("download failed")
 	dnsMasqError := errors.New("restart failed")
-	packagesEvents := []string{
-		"started: Installing required packages",
-		"finished: Installing required packages",
-	}
-	frankenPHPEvents := append(slices.Clone(packagesEvents),
+	configureError := errors.New("trust failed")
+	frankenPHPEvents := []string{
 		"started: Installing FrankenPHP",
 		"finished: Installing FrankenPHP",
-	)
+	}
 	dnsMasqEvents := append(slices.Clone(frankenPHPEvents),
 		"started: Setting up DNSMasq",
 		"finished: Setting up DNSMasq",
 	)
+	allEvents := append(slices.Clone(dnsMasqEvents),
+		"started: Setting up FrankenPHP and certificates",
+		"finished: Setting up FrankenPHP and certificates",
+	)
 
 	testCases := []struct {
-		name               string
-		family             system.Family
-		installed          map[string]bool
-		installError       error
-		webServerError     error
-		dnsMasqError       error
-		wantCalls          [][]string
-		wantWebServerCalls int
-		wantDNSMasqCalls   int
-		wantEvents         []string
-		wantError          error
-		wantErrorMessage   string
+		name             string
+		installError     error
+		dnsMasqError     error
+		configureError   error
+		wantCalls        []string
+		wantEvents       []string
+		wantError        error
+		wantErrorMessage string
 	}{
 		{
-			name:               "installs packages and frankenphp and sets up dnsmasq on debian",
-			family:             system.Debian,
-			wantCalls:          [][]string{{"dnsmasq", "mkcert"}},
-			wantWebServerCalls: 1,
-			wantDNSMasqCalls:   1,
-			wantEvents:         dnsMasqEvents,
+			name:       "installs frankenphp, sets up dnsmasq and then sets up frankenphp",
+			wantCalls:  []string{"web server install", "dnsmasq configure", "web server configure"},
+			wantEvents: allEvents,
 		},
 		{
-			name:               "installs packages and frankenphp and sets up dnsmasq on macos",
-			family:             system.Darwin,
-			wantCalls:          [][]string{{"dnsmasq", "mkcert"}},
-			wantWebServerCalls: 1,
-			wantDNSMasqCalls:   1,
-			wantEvents:         dnsMasqEvents,
-		},
-		{
-			name:               "installs only missing required packages before frankenphp",
-			family:             system.Debian,
-			installed:          map[string]bool{"dnsmasq": true},
-			wantCalls:          [][]string{{"mkcert"}},
-			wantWebServerCalls: 1,
-			wantDNSMasqCalls:   1,
-			wantEvents:         dnsMasqEvents,
-		},
-		{
-			name:               "runs every other step when every required package is installed",
-			family:             system.Debian,
-			installed:          map[string]bool{"dnsmasq": true, "mkcert": true},
-			wantWebServerCalls: 1,
-			wantDNSMasqCalls:   1,
-			wantEvents:         dnsMasqEvents,
-		},
-		{
-			name:             "returns install error with step context without running next steps",
-			family:           system.Debian,
+			name:             "returns frankenphp install error with step context without running next steps",
 			installError:     installError,
-			wantCalls:        [][]string{{"dnsmasq", "mkcert"}},
-			wantEvents:       []string{"started: Installing required packages"},
+			wantCalls:        []string{"web server install"},
+			wantEvents:       []string{"started: Installing FrankenPHP"},
 			wantError:        installError,
-			wantErrorMessage: "install required packages: install failed",
+			wantErrorMessage: "install frankenphp: download failed",
 		},
 		{
-			name:               "returns frankenphp error with step context without setting up dnsmasq",
-			family:             system.Debian,
-			webServerError:     webServerError,
-			wantCalls:          [][]string{{"dnsmasq", "mkcert"}},
-			wantWebServerCalls: 1,
-			wantEvents:         append(slices.Clone(packagesEvents), "started: Installing FrankenPHP"),
-			wantError:          webServerError,
-			wantErrorMessage:   "install frankenphp: download failed",
+			name:             "returns dnsmasq error with step context without setting up frankenphp",
+			dnsMasqError:     dnsMasqError,
+			wantCalls:        []string{"web server install", "dnsmasq configure"},
+			wantEvents:       append(slices.Clone(frankenPHPEvents), "started: Setting up DNSMasq"),
+			wantError:        dnsMasqError,
+			wantErrorMessage: "set up dnsmasq: restart failed",
 		},
 		{
-			name:               "returns dnsmasq error with step context without finishing step",
-			family:             system.Debian,
-			dnsMasqError:       dnsMasqError,
-			wantCalls:          [][]string{{"dnsmasq", "mkcert"}},
-			wantWebServerCalls: 1,
-			wantDNSMasqCalls:   1,
-			wantEvents:         append(slices.Clone(frankenPHPEvents), "started: Setting up DNSMasq"),
-			wantError:          dnsMasqError,
-			wantErrorMessage:   "set up dnsmasq: restart failed",
+			name:             "returns frankenphp setup error with step context without finishing step",
+			configureError:   configureError,
+			wantCalls:        []string{"web server install", "dnsmasq configure", "web server configure"},
+			wantEvents:       append(slices.Clone(dnsMasqEvents), "started: Setting up FrankenPHP and certificates"),
+			wantError:        configureError,
+			wantErrorMessage: "set up frankenphp and certificates: trust failed",
 		},
 	}
 
 	for _, testCase := range testCases {
 		test.Run(testCase.name, func(test *testing.T) {
-			packageManager := &packagemanagertest.Fake{
-				Installed:    testCase.installed,
-				InstallError: testCase.installError,
-			}
-			operatingSystem := system.NewOperatingSystem(testCase.family, packageManager)
+			var calls []string
 			reporter := &fakeReporter{}
-			webServer := &fakeWebServer{installError: testCase.webServerError}
-			dnsMasq := &fakeDNSMasq{configureError: testCase.dnsMasqError}
-			services := Services{WebServer: webServer, DNSMasq: dnsMasq}
+			services := Services{
+				WebServer: &fakeWebServer{
+					installError:   testCase.installError,
+					configureError: testCase.configureError,
+					calls:          &calls,
+				},
+				DNSMasq: &fakeDNSMasq{
+					configureError: testCase.dnsMasqError,
+					calls:          &calls,
+				},
+			}
 
-			err := NewInstall(operatingSystem, reporter, services).Execute()
+			err := NewInstall(reporter, services).Execute()
 
 			if !errors.Is(err, testCase.wantError) {
 				test.Errorf("error = %v, want %v", err, testCase.wantError)
@@ -170,16 +140,8 @@ func TestInstallExecute(test *testing.T) {
 				test.Errorf("error = %q, want %q", errorMessage(err), testCase.wantErrorMessage)
 			}
 
-			if !reflect.DeepEqual(packageManager.Calls, testCase.wantCalls) {
-				test.Errorf("Install calls = %v, want %v", packageManager.Calls, testCase.wantCalls)
-			}
-
-			if webServer.calls != testCase.wantWebServerCalls {
-				test.Errorf("web server Install calls = %d, want %d", webServer.calls, testCase.wantWebServerCalls)
-			}
-
-			if dnsMasq.calls != testCase.wantDNSMasqCalls {
-				test.Errorf("dnsmasq Configure calls = %d, want %d", dnsMasq.calls, testCase.wantDNSMasqCalls)
+			if !reflect.DeepEqual(calls, testCase.wantCalls) {
+				test.Errorf("service calls = %q, want %q", calls, testCase.wantCalls)
 			}
 
 			if !reflect.DeepEqual(reporter.events, testCase.wantEvents) {

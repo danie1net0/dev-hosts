@@ -120,3 +120,51 @@ func TestDebianInstall(test *testing.T) {
 		}
 	})
 }
+
+func TestDebianConfigure(test *testing.T) {
+	installError := errors.New("nss failed")
+
+	testCases := []struct {
+		name             string
+		apt              *fakeApt
+		wantCalls        []string
+		wantError        error
+		wantErrorMessage string
+	}{
+		{
+			name:      "installs libnss3-tools when missing",
+			apt:       &fakeApt{},
+			wantCalls: []string{"is installed: libnss3-tools", "install: libnss3-tools"},
+		},
+		{
+			name:      "skips libnss3-tools install when already installed",
+			apt:       &fakeApt{installed: true},
+			wantCalls: []string{"is installed: libnss3-tools"},
+		},
+		{
+			name:             "returns libnss3-tools install error with context",
+			apt:              &fakeApt{installError: installError},
+			wantCalls:        []string{"is installed: libnss3-tools", "install: libnss3-tools"},
+			wantError:        installError,
+			wantErrorMessage: "install libnss3-tools: nss failed",
+		},
+	}
+
+	for _, testCase := range testCases {
+		test.Run(testCase.name, func(test *testing.T) {
+			err := NewDebian(testCase.apt).Configure()
+
+			if !errors.Is(err, testCase.wantError) {
+				test.Errorf("error = %v, want %v", err, testCase.wantError)
+			}
+
+			if errorMessage(err) != testCase.wantErrorMessage {
+				test.Errorf("error = %q, want %q", errorMessage(err), testCase.wantErrorMessage)
+			}
+
+			if !reflect.DeepEqual(testCase.apt.calls, testCase.wantCalls) {
+				test.Errorf("calls = %q, want %q", testCase.apt.calls, testCase.wantCalls)
+			}
+		})
+	}
+}

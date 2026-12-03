@@ -40,24 +40,6 @@ func NewOperatingSystem(family Family, packageManager packagemanager.Manager) *O
 	}
 }
 
-func (operatingSystem *OperatingSystem) Install(packages ...string) error {
-	var missing []string
-
-	for _, packageName := range packages {
-		if operatingSystem.PackageManager.IsInstalled(packageName) {
-			continue
-		}
-
-		missing = append(missing, packageName)
-	}
-
-	if len(missing) == 0 {
-		return nil
-	}
-
-	return operatingSystem.PackageManager.Install(missing...)
-}
-
 func Detect() (*OperatingSystem, error) {
 	operatingSystemName := currentOperatingSystem
 	if operatingSystemName == "darwin" {

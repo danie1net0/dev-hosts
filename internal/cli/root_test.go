@@ -43,10 +43,9 @@ func TestRootCommand(test *testing.T) {
 
 func TestRun(test *testing.T) {
 	test.Run("returns zero and uses given dependencies when command succeeds", func(test *testing.T) {
-		packageManager := &packagemanagertest.Fake{}
 		webServer := &fakeWebServer{}
 		dnsMasq := &fakeDNSMasq{}
-		operatingSystem := system.NewOperatingSystem(system.Darwin, packageManager)
+		operatingSystem := system.NewOperatingSystem(system.Darwin, &packagemanagertest.Fake{})
 		services := setup.Services{WebServer: webServer, DNSMasq: dnsMasq}
 
 		exitCode := run(dependenciesWith(operatingSystem, services), []string{"install"})
@@ -55,17 +54,16 @@ func TestRun(test *testing.T) {
 			test.Errorf("exit code = %d, want 0", exitCode)
 		}
 
-		wantCalls := [][]string{{"dnsmasq", "mkcert"}}
-		if !reflect.DeepEqual(packageManager.Calls, wantCalls) {
-			test.Errorf("Install calls = %v, want %v", packageManager.Calls, wantCalls)
-		}
-
-		if webServer.calls != 1 {
-			test.Errorf("web server Install calls = %d, want 1", webServer.calls)
+		if webServer.installCalls != 1 {
+			test.Errorf("web server Install calls = %d, want 1", webServer.installCalls)
 		}
 
 		if dnsMasq.calls != 1 {
 			test.Errorf("dnsmasq Configure calls = %d, want 1", dnsMasq.calls)
+		}
+
+		if webServer.configureCalls != 1 {
+			test.Errorf("web server Configure calls = %d, want 1", webServer.configureCalls)
 		}
 	})
 

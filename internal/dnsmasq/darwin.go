@@ -11,6 +11,8 @@ import (
 const resolverConfigPath = "/etc/resolver/test"
 
 type Brew interface {
+	Install(packages ...string) error
+	IsInstalled(packageName string) bool
 	Prefix() (string, error)
 	RestartService(service string) error
 }
@@ -38,6 +40,7 @@ func NewDarwin(brew Brew) (*Darwin, error) {
 
 func (darwin *Darwin) Configure() error {
 	steps := []func() error{
+		darwin.installDnsmasq,
 		darwin.writeDnsmasqConfig,
 		darwin.writeResolverConfig,
 		darwin.restartDnsmasq,
@@ -48,6 +51,18 @@ func (darwin *Darwin) Configure() error {
 		if err := step(); err != nil {
 			return err
 		}
+	}
+
+	return nil
+}
+
+func (darwin *Darwin) installDnsmasq() error {
+	if darwin.brew.IsInstalled(dnsmasqPackageName) {
+		return nil
+	}
+
+	if err := darwin.brew.Install(dnsmasqPackageName); err != nil {
+		return fmt.Errorf("install dnsmasq: %w", err)
 	}
 
 	return nil

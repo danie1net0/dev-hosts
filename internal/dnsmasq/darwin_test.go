@@ -17,8 +17,23 @@ var _ Brew = (*packagemanager.Brew)(nil)
 type fakeBrew struct {
 	prefix            string
 	prefixError       error
+	installed         bool
+	installError      error
+	calls             []string
 	restartError      error
 	restartedServices []string
+}
+
+func (brew *fakeBrew) IsInstalled(packageName string) bool {
+	brew.calls = append(brew.calls, "is installed: "+packageName)
+
+	return brew.installed
+}
+
+func (brew *fakeBrew) Install(packages ...string) error {
+	brew.calls = append(brew.calls, "install: "+strings.Join(packages, " "))
+
+	return brew.installError
 }
 
 func (brew *fakeBrew) Prefix() (string, error) {
@@ -86,6 +101,54 @@ func TestNewDarwin(test *testing.T) {
 			test.Errorf("darwin = %+v, want nil", darwin)
 		}
 	})
+}
+
+func TestDarwinInstallDnsmasq(test *testing.T) {
+	installError := errors.New("brew failed")
+
+	testCases := []struct {
+		name             string
+		brew             *fakeBrew
+		wantCalls        []string
+		wantError        error
+		wantErrorMessage string
+	}{
+		{
+			name:      "installs dnsmasq when missing",
+			brew:      &fakeBrew{},
+			wantCalls: []string{"is installed: dnsmasq", "install: dnsmasq"},
+		},
+		{
+			name:      "skips install when dnsmasq is installed",
+			brew:      &fakeBrew{installed: true},
+			wantCalls: []string{"is installed: dnsmasq"},
+		},
+		{
+			name:             "returns install error with context",
+			brew:             &fakeBrew{installError: installError},
+			wantCalls:        []string{"is installed: dnsmasq", "install: dnsmasq"},
+			wantError:        installError,
+			wantErrorMessage: "install dnsmasq: brew failed",
+		},
+	}
+
+	for _, testCase := range testCases {
+		test.Run(testCase.name, func(test *testing.T) {
+			err := (&Darwin{brew: testCase.brew}).installDnsmasq()
+
+			if !errors.Is(err, testCase.wantError) {
+				test.Errorf("error = %v, want %v", err, testCase.wantError)
+			}
+
+			if errorMessage(err) != testCase.wantErrorMessage {
+				test.Errorf("error = %q, want %q", errorMessage(err), testCase.wantErrorMessage)
+			}
+
+			if !reflect.DeepEqual(testCase.brew.calls, testCase.wantCalls) {
+				test.Errorf("calls = %q, want %q", testCase.brew.calls, testCase.wantCalls)
+			}
+		})
+	}
 }
 
 func TestDarwinWriteDnsmasqConfig(test *testing.T) {
@@ -313,6 +376,35 @@ func TestDarwinConfigure(test *testing.T) {
 
 		if want := []string{"dnsmasq"}; !reflect.DeepEqual(brew.restartedServices, want) {
 			test.Errorf("restarted services = %v, want %v", brew.restartedServices, want)
+		}
+
+		if want := []string{"is installed: dnsmasq", "install: dnsmasq"}; !reflect.DeepEqual(brew.calls, want) {
+			test.Errorf("brew calls = %q, want %q", brew.calls, want)
+		}
+	})
+
+	test.Run("stops at install error without touching anything else", func(test *testing.T) {
+		darwin := newTestDarwin(test)
+		installError := errors.New("brew failed")
+		brew := &fakeBrew{installError: installError}
+		darwin.brew = brew
+		dnsmasqLogPath := commandtest.InstallFakeCommand(test, "dnsmasq", 0)
+		commandtest.InstallPassthroughSudo(test)
+		teeLogPath, _ := commandtest.InstallFakeTee(test, "")
+
+		if err := darwin.Configure(); !errors.Is(err, installError) {
+			test.Errorf("error = %v, want %v", err, installError)
+		}
+
+		if _, err := os.Stat(darwin.dnsmasqConfigPath); !errors.Is(err, os.ErrNotExist) {
+			test.Errorf("dnsmasq config exists, want not written: %v", err)
+		}
+
+		commandtest.AssertNoCalls(test, dnsmasqLogPath)
+		commandtest.AssertNoCalls(test, teeLogPath)
+
+		if len(brew.restartedServices) != 0 {
+			test.Errorf("restarted services = %v, want none", brew.restartedServices)
 		}
 	})
 

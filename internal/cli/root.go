@@ -25,9 +25,10 @@ func newRootCommand(dependencies commandDependencies) *cobra.Command {
 such as myapp.test, straight from the terminal.
 
 It installs and configures everything an app needs to be served locally:
-DNS resolution for local domains with dnsmasq, trusted HTTPS certificates
-with mkcert and a web server with FrankenPHP. No GUI and no manual setup:
-one command publishes an app, another one removes it.`,
+DNS resolution for local domains with dnsmasq and a web server with
+FrankenPHP, serving trusted HTTPS certificates from its own local
+certificate authority. No GUI and no manual setup: one command publishes
+an app, another one removes it.`,
 		SilenceUsage: true,
 	}
 

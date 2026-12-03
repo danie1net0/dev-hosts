@@ -2,6 +2,12 @@ package frankenphp
 
 import "fmt"
 
+const (
+	phpZTSFormula     = "shivammathur/php/php-zts"
+	frankenphpFormula = "dunglas/frankenphp/frankenphp"
+	nssFormula        = "nss"
+)
+
 type Brew interface {
 	IsInstalled(packageName string) bool
 	Trust(formulas ...string) error
@@ -12,11 +18,6 @@ type Brew interface {
 type Darwin struct {
 	brew Brew
 }
-
-const (
-	phpZTSFormula     = "shivammathur/php/php-zts"
-	frankenphpFormula = "dunglas/frankenphp/frankenphp"
-)
 
 func NewDarwin(brew Brew) *Darwin {
 	return &Darwin{
@@ -40,4 +41,16 @@ func (darwin *Darwin) Install() error {
 	}
 
 	return darwin.brew.Install(frankenphpFormula)
+}
+
+func (darwin *Darwin) Configure() error {
+	if darwin.brew.IsInstalled(nssFormula) {
+		return nil
+	}
+
+	if err := darwin.brew.Install(nssFormula); err != nil {
+		return fmt.Errorf("install %s: %w", nssFormula, err)
+	}
+
+	return nil
 }

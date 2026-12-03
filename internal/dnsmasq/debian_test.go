@@ -38,51 +38,64 @@ func errorMessage(err error) string {
 	return err.Error()
 }
 
-func TestDebianInstallResolved(test *testing.T) {
+func TestDebianInstallPackages(test *testing.T) {
 	installError := errors.New("apt failed")
 
-	testCases := []struct {
-		name             string
-		apt              *fakeApt
-		wantCalls        []string
-		wantError        error
-		wantErrorMessage string
+	packageSteps := []struct {
+		packageName string
+		install     func(debian *Debian) error
 	}{
-		{
-			name:      "installs systemd-resolved when missing",
-			apt:       &fakeApt{},
-			wantCalls: []string{"is installed: systemd-resolved", "install: systemd-resolved"},
-		},
-		{
-			name:      "skips install when systemd-resolved is installed",
-			apt:       &fakeApt{installed: true},
-			wantCalls: []string{"is installed: systemd-resolved"},
-		},
-		{
-			name:             "returns install error with context",
-			apt:              &fakeApt{installError: installError},
-			wantCalls:        []string{"is installed: systemd-resolved", "install: systemd-resolved"},
-			wantError:        installError,
-			wantErrorMessage: "install systemd-resolved: apt failed",
-		},
+		{packageName: "dnsmasq", install: (*Debian).installDnsmasq},
+		{packageName: "systemd-resolved", install: (*Debian).installResolved},
 	}
 
-	for _, testCase := range testCases {
-		test.Run(testCase.name, func(test *testing.T) {
-			err := NewDebian(testCase.apt).installResolved()
+	for _, packageStep := range packageSteps {
+		isInstalledCall := "is installed: " + packageStep.packageName
+		installCall := "install: " + packageStep.packageName
 
-			if !errors.Is(err, testCase.wantError) {
-				test.Errorf("error = %v, want %v", err, testCase.wantError)
-			}
+		testCases := []struct {
+			name             string
+			apt              *fakeApt
+			wantCalls        []string
+			wantError        error
+			wantErrorMessage string
+		}{
+			{
+				name:      "installs " + packageStep.packageName + " when missing",
+				apt:       &fakeApt{},
+				wantCalls: []string{isInstalledCall, installCall},
+			},
+			{
+				name:      "skips install when " + packageStep.packageName + " is installed",
+				apt:       &fakeApt{installed: true},
+				wantCalls: []string{isInstalledCall},
+			},
+			{
+				name:             "returns " + packageStep.packageName + " install error with context",
+				apt:              &fakeApt{installError: installError},
+				wantCalls:        []string{isInstalledCall, installCall},
+				wantError:        installError,
+				wantErrorMessage: "install " + packageStep.packageName + ": apt failed",
+			},
+		}
 
-			if errorMessage(err) != testCase.wantErrorMessage {
-				test.Errorf("error = %q, want %q", errorMessage(err), testCase.wantErrorMessage)
-			}
+		for _, testCase := range testCases {
+			test.Run(testCase.name, func(test *testing.T) {
+				err := packageStep.install(NewDebian(testCase.apt))
 
-			if !reflect.DeepEqual(testCase.apt.calls, testCase.wantCalls) {
-				test.Errorf("calls = %q, want %q", testCase.apt.calls, testCase.wantCalls)
-			}
-		})
+				if !errors.Is(err, testCase.wantError) {
+					test.Errorf("error = %v, want %v", err, testCase.wantError)
+				}
+
+				if errorMessage(err) != testCase.wantErrorMessage {
+					test.Errorf("error = %q, want %q", errorMessage(err), testCase.wantErrorMessage)
+				}
+
+				if !reflect.DeepEqual(testCase.apt.calls, testCase.wantCalls) {
+					test.Errorf("calls = %q, want %q", testCase.apt.calls, testCase.wantCalls)
+				}
+			})
+		}
 	}
 }
 
@@ -334,15 +347,20 @@ func TestVerifyDNSResolution(test *testing.T) {
 }
 
 func TestDebianConfigure(test *testing.T) {
-	test.Run("stops at install error without touching services", func(test *testing.T) {
+	test.Run("installs dnsmasq first and stops at install error without touching services", func(test *testing.T) {
 		installError := errors.New("apt failed")
+		apt := &fakeApt{installError: installError}
 		commandtest.InstallPassthroughSudo(test)
 		systemctlLogPath := commandtest.InstallFakeCommand(test, "systemctl", 0)
 
-		err := NewDebian(&fakeApt{installError: installError}).Configure()
+		err := NewDebian(apt).Configure()
 
 		if !errors.Is(err, installError) {
 			test.Errorf("error = %v, want %v", err, installError)
+		}
+
+		if want := []string{"is installed: dnsmasq", "install: dnsmasq"}; !reflect.DeepEqual(apt.calls, want) {
+			test.Errorf("apt calls = %q, want %q", apt.calls, want)
 		}
 
 		commandtest.AssertNoCalls(test, systemctlLogPath)

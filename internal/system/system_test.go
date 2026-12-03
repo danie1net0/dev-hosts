@@ -25,65 +25,6 @@ func TestNewOperatingSystem(test *testing.T) {
 	}
 }
 
-func TestOperatingSystemInstall(test *testing.T) {
-	installError := errors.New("install failed")
-
-	testCases := []struct {
-		name         string
-		installed    map[string]bool
-		installError error
-		packages     []string
-		wantCalls    [][]string
-		wantError    error
-	}{
-		{
-			name:      "installs every package when none is installed",
-			packages:  []string{"caddy", "mkcert"},
-			wantCalls: [][]string{{"caddy", "mkcert"}},
-		},
-		{
-			name:      "installs only missing packages in a single call",
-			installed: map[string]bool{"caddy": true},
-			packages:  []string{"caddy", "mkcert", "dnsmasq"},
-			wantCalls: [][]string{{"mkcert", "dnsmasq"}},
-		},
-		{
-			name:      "skips install when every package is installed",
-			installed: map[string]bool{"caddy": true, "mkcert": true},
-			packages:  []string{"caddy", "mkcert"},
-		},
-		{
-			name: "skips install when no package is given",
-		},
-		{
-			name:         "returns package manager error",
-			installError: installError,
-			packages:     []string{"caddy"},
-			wantCalls:    [][]string{{"caddy"}},
-			wantError:    installError,
-		},
-	}
-
-	for _, testCase := range testCases {
-		test.Run(testCase.name, func(test *testing.T) {
-			packageManager := &packagemanagertest.Fake{
-				Installed:    testCase.installed,
-				InstallError: testCase.installError,
-			}
-
-			err := NewOperatingSystem(Debian, packageManager).Install(testCase.packages...)
-
-			if !errors.Is(err, testCase.wantError) {
-				test.Errorf("error = %v, want %v", err, testCase.wantError)
-			}
-
-			if !reflect.DeepEqual(packageManager.Calls, testCase.wantCalls) {
-				test.Errorf("Install calls = %v, want %v", packageManager.Calls, testCase.wantCalls)
-			}
-		})
-	}
-}
-
 func newOSReleaseFileSystem(content string) fstest.MapFS {
 	return fstest.MapFS{
 		"etc/os-release": {Data: []byte(content)},

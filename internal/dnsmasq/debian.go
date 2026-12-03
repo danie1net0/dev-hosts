@@ -31,6 +31,7 @@ func NewDebian(apt Apt) *Debian {
 
 func (debian *Debian) Configure() error {
 	steps := []func() error{
+		debian.installDnsmasq,
 		debian.installResolved,
 		enableResolved,
 		checkResolvConfUsesResolved,
@@ -51,13 +52,21 @@ func (debian *Debian) Configure() error {
 	return nil
 }
 
+func (debian *Debian) installDnsmasq() error {
+	return debian.installPackage(dnsmasqPackageName)
+}
+
 func (debian *Debian) installResolved() error {
-	if debian.apt.IsInstalled("systemd-resolved") {
+	return debian.installPackage("systemd-resolved")
+}
+
+func (debian *Debian) installPackage(name string) error {
+	if debian.apt.IsInstalled(name) {
 		return nil
 	}
 
-	if err := debian.apt.Install("systemd-resolved"); err != nil {
-		return fmt.Errorf("install systemd-resolved: %w", err)
+	if err := debian.apt.Install(name); err != nil {
+		return fmt.Errorf("install %s: %w", name, err)
 	}
 
 	return nil
