@@ -9,7 +9,6 @@ import (
 	"gitlab.com/danie1net0/dev-hosts/internal/command/commandtest"
 	"gitlab.com/danie1net0/dev-hosts/internal/dnsmasq"
 	"gitlab.com/danie1net0/dev-hosts/internal/frankenphp"
-	"gitlab.com/danie1net0/dev-hosts/internal/packagemanager/packagemanagertest"
 	"gitlab.com/danie1net0/dev-hosts/internal/setup"
 	"gitlab.com/danie1net0/dev-hosts/internal/system"
 )
@@ -45,7 +44,7 @@ func TestRun(test *testing.T) {
 	test.Run("returns zero and uses given dependencies when command succeeds", func(test *testing.T) {
 		webServer := &fakeWebServer{}
 		dnsMasq := &fakeDNSMasq{}
-		operatingSystem := system.NewOperatingSystem(system.Darwin, &packagemanagertest.Fake{})
+		operatingSystem := system.NewOperatingSystem(system.Darwin)
 		services := setup.Services{WebServer: webServer, DNSMasq: dnsMasq}
 
 		exitCode := run(dependenciesWith(operatingSystem, services), []string{"install"})
@@ -102,7 +101,7 @@ func TestBuildDependencies(test *testing.T) {
 
 	test.Run("creates darwin services on macos", func(test *testing.T) {
 		commandtest.InstallFakeCommandWithOutput(test, "brew", "/opt/homebrew\n", 0)
-		operatingSystem := system.NewOperatingSystem(system.Darwin, &packagemanagertest.Fake{})
+		operatingSystem := system.NewOperatingSystem(system.Darwin)
 
 		services, err := buildDependencies().newServices(operatingSystem)
 
@@ -123,7 +122,7 @@ func TestBuildDependencies(test *testing.T) {
 
 	test.Run("returns brew prefix error without services on macos", func(test *testing.T) {
 		commandtest.InstallFakeCommand(test, "brew", 1)
-		operatingSystem := system.NewOperatingSystem(system.Darwin, &packagemanagertest.Fake{})
+		operatingSystem := system.NewOperatingSystem(system.Darwin)
 
 		services, err := buildDependencies().newServices(operatingSystem)
 
@@ -137,7 +136,7 @@ func TestBuildDependencies(test *testing.T) {
 	})
 
 	test.Run("creates debian services on debian", func(test *testing.T) {
-		operatingSystem := system.NewOperatingSystem(system.Debian, &packagemanagertest.Fake{})
+		operatingSystem := system.NewOperatingSystem(system.Debian)
 
 		services, err := buildDependencies().newServices(operatingSystem)
 
@@ -159,7 +158,7 @@ func TestBuildDependencies(test *testing.T) {
 	unsupportedFamilies := []system.Family{system.Arch, system.Fedora}
 	for _, family := range unsupportedFamilies {
 		test.Run("returns error for unsupported "+string(family), func(test *testing.T) {
-			operatingSystem := system.NewOperatingSystem(family, &packagemanagertest.Fake{})
+			operatingSystem := system.NewOperatingSystem(family)
 
 			services, err := buildDependencies().newServices(operatingSystem)
 

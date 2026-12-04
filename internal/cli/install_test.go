@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"gitlab.com/danie1net0/dev-hosts/internal/packagemanager/packagemanagertest"
 	"gitlab.com/danie1net0/dev-hosts/internal/setup"
 	"gitlab.com/danie1net0/dev-hosts/internal/system"
 )
@@ -94,8 +93,8 @@ func dependenciesWith(operatingSystem *system.OperatingSystem, services setup.Se
 	}
 }
 
-func debianWith(packageManager *packagemanagertest.Fake) *system.OperatingSystem {
-	return system.NewOperatingSystem(system.Debian, packageManager)
+func debianOperatingSystem() *system.OperatingSystem {
+	return system.NewOperatingSystem(system.Debian)
 }
 
 func unusedDependencies(test *testing.T) commandDependencies {
@@ -176,7 +175,7 @@ func TestInstallCommand(test *testing.T) {
 			dnsMasq := &fakeDNSMasq{configureError: testCase.dnsMasqError}
 			services := setup.Services{WebServer: webServer, DNSMasq: dnsMasq}
 
-			result := executeCommand(dependenciesWith(debianWith(&packagemanagertest.Fake{}), services), "install")
+			result := executeCommand(dependenciesWith(debianOperatingSystem(), services), "install")
 
 			if errorMessage(result.err) != testCase.wantErrorMessage {
 				test.Errorf("error = %q, want %q", errorMessage(result.err), testCase.wantErrorMessage)
@@ -219,7 +218,7 @@ func TestInstallCommand(test *testing.T) {
 	})
 
 	test.Run("creates services for detected operating system", func(test *testing.T) {
-		operatingSystem := debianWith(&packagemanagertest.Fake{})
+		operatingSystem := debianOperatingSystem()
 		dependencies := dependenciesWith(operatingSystem, fakeServices())
 
 		var received *system.OperatingSystem
@@ -242,7 +241,7 @@ func TestInstallCommand(test *testing.T) {
 
 	test.Run("returns services creation error without installing", func(test *testing.T) {
 		servicesError := errors.New("arch is not supported yet")
-		dependencies := dependenciesWith(debianWith(&packagemanagertest.Fake{}), setup.Services{})
+		dependencies := dependenciesWith(debianOperatingSystem(), setup.Services{})
 		dependencies.newServices = func(*system.OperatingSystem) (setup.Services, error) {
 			return setup.Services{}, servicesError
 		}
@@ -261,7 +260,7 @@ func TestInstallCommand(test *testing.T) {
 	test.Run("prints error without usage when install fails", func(test *testing.T) {
 		services := setup.Services{WebServer: &fakeWebServer{installError: installError}, DNSMasq: &fakeDNSMasq{}}
 
-		result := executeCommand(dependenciesWith(debianWith(&packagemanagertest.Fake{}), services), "install")
+		result := executeCommand(dependenciesWith(debianOperatingSystem(), services), "install")
 
 		wantErrorOutput := "Error: install frankenphp: download failed\n"
 		if result.errorOutput != wantErrorOutput {
@@ -273,7 +272,7 @@ func TestInstallCommand(test *testing.T) {
 		webServer := &fakeWebServer{}
 		services := setup.Services{WebServer: webServer, DNSMasq: &fakeDNSMasq{}}
 
-		result := executeCommand(dependenciesWith(debianWith(&packagemanagertest.Fake{}), services), "install", "foo")
+		result := executeCommand(dependenciesWith(debianOperatingSystem(), services), "install", "foo")
 
 		wantErrorMessage := `unknown command "foo" for "devhosts install"`
 		if errorMessage(result.err) != wantErrorMessage {

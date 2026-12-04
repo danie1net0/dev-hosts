@@ -8,8 +8,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-
-	"gitlab.com/danie1net0/dev-hosts/internal/packagemanager"
 )
 
 type Family string
@@ -29,21 +27,19 @@ var (
 )
 
 type OperatingSystem struct {
-	Family         Family
-	PackageManager packagemanager.Manager
+	Family Family
 }
 
-func NewOperatingSystem(family Family, packageManager packagemanager.Manager) *OperatingSystem {
+func NewOperatingSystem(family Family) *OperatingSystem {
 	return &OperatingSystem{
-		Family:         family,
-		PackageManager: packageManager,
+		Family: family,
 	}
 }
 
 func Detect() (*OperatingSystem, error) {
 	operatingSystemName := currentOperatingSystem
 	if operatingSystemName == "darwin" {
-		return NewOperatingSystem(Darwin, packagemanager.NewBrew()), nil
+		return NewOperatingSystem(Darwin), nil
 	}
 
 	if operatingSystemName != "linux" {
@@ -56,7 +52,7 @@ func Detect() (*OperatingSystem, error) {
 	}
 
 	if linuxFamily == Debian {
-		return NewOperatingSystem(Debian, packagemanager.NewApt()), nil
+		return NewOperatingSystem(Debian), nil
 	}
 
 	return nil, fmt.Errorf("unsupported linux distribution %q", linuxFamily)

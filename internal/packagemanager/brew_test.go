@@ -9,17 +9,9 @@ import (
 	"gitlab.com/danie1net0/dev-hosts/internal/command/commandtest"
 )
 
-var _ Manager = (*Brew)(nil)
-
 func TestBrewName(test *testing.T) {
 	if got := NewBrew().Name(); got != "brew" {
 		test.Errorf("Name() = %q, want %q", got, "brew")
-	}
-}
-
-func TestBrewIsRootRequired(test *testing.T) {
-	if NewBrew().IsRootRequired() {
-		test.Error("IsRootRequired() = true, want false")
 	}
 }
 

@@ -29,10 +29,6 @@ func (brew *Brew) IsInstalled(packageName string) bool {
 	return command.RunSilently(brew.Name(), "list", packageName) == nil
 }
 
-func (brew *Brew) IsRootRequired() bool {
-	return false
-}
-
 func (brew *Brew) Trust(formulas ...string) error {
 	return command.Run(brew.Name(), append([]string{"trust", "--formula"}, formulas...)...)
 }

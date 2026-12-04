@@ -48,10 +48,6 @@ func (apt *Apt) IsInstalled(packageName string) bool {
 	return len(fields) == 3 && fields[2] == "installed"
 }
 
-func (apt *Apt) IsRootRequired() bool {
-	return true
-}
-
 func (apt *Apt) AddRepository(repository Repository) error {
 	response, err := http.Get(repository.KeyURL)
 	if err != nil {

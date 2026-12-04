@@ -14,17 +14,17 @@ import (
 	"gitlab.com/danie1net0/dev-hosts/internal/command/commandtest"
 )
 
-var _ Manager = (*Apt)(nil)
+func errorMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+
+	return err.Error()
+}
 
 func TestAptName(test *testing.T) {
 	if got := NewApt().Name(); got != "apt" {
 		test.Errorf("Name() = %q, want %q", got, "apt")
-	}
-}
-
-func TestAptIsRootRequired(test *testing.T) {
-	if !NewApt().IsRootRequired() {
-		test.Error("IsRootRequired() = false, want true")
 	}
 }
 

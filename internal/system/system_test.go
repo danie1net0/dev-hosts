@@ -6,22 +6,13 @@ import (
 	"reflect"
 	"testing"
 	"testing/fstest"
-
-	"gitlab.com/danie1net0/dev-hosts/internal/packagemanager"
-	"gitlab.com/danie1net0/dev-hosts/internal/packagemanager/packagemanagertest"
 )
 
 func TestNewOperatingSystem(test *testing.T) {
-	packageManager := &packagemanagertest.Fake{}
-
-	operatingSystem := NewOperatingSystem(Darwin, packageManager)
+	operatingSystem := NewOperatingSystem(Darwin)
 
 	if operatingSystem.Family != Darwin {
 		test.Errorf("Family = %q, want %q", operatingSystem.Family, Darwin)
-	}
-
-	if operatingSystem.PackageManager != packageManager {
-		test.Errorf("PackageManager = %v, want %v", operatingSystem.PackageManager, packageManager)
 	}
 }
 
@@ -222,21 +213,21 @@ func TestDetect(test *testing.T) {
 		wantErrorMessage    string
 	}{
 		{
-			name:                "detects macOS with brew",
+			name:                "detects macOS",
 			operatingSystemName: "darwin",
-			wantOperatingSystem: NewOperatingSystem(Darwin, packagemanager.NewBrew()),
+			wantOperatingSystem: NewOperatingSystem(Darwin),
 		},
 		{
-			name:                "detects debian with apt",
+			name:                "detects debian",
 			operatingSystemName: "linux",
 			content:             "ID=debian",
-			wantOperatingSystem: NewOperatingSystem(Debian, packagemanager.NewApt()),
+			wantOperatingSystem: NewOperatingSystem(Debian),
 		},
 		{
-			name:                "detects debian derivative with apt",
+			name:                "detects debian derivative",
 			operatingSystemName: "linux",
 			content:             "ID=ubuntu\nID_LIKE=debian",
-			wantOperatingSystem: NewOperatingSystem(Debian, packagemanager.NewApt()),
+			wantOperatingSystem: NewOperatingSystem(Debian),
 		},
 		{
 			name:                "returns error for fedora",
