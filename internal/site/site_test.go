@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -69,18 +70,31 @@ func errorMessage(err error) string {
 func TestNewSite(test *testing.T) {
 	test.Run("normalizes name into test domain", func(test *testing.T) {
 		testCases := []struct {
-			name       string
-			wantName   string
-			wantDomain string
+			description string
+			name        string
+			wantName    string
 		}{
-			{name: "shop", wantName: "shop", wantDomain: "shop.test"},
-			{name: "My Project", wantName: "my-project", wantDomain: "my-project.test"},
-			{name: "café", wantName: "cafe", wantDomain: "cafe.test"},
-			{name: "my.app", wantName: "my-app", wantDomain: "my-app.test"},
+			{description: "keeps valid name", name: "shop", wantName: "shop"},
+			{description: "keeps digits and hyphens", name: "shop-2026", wantName: "shop-2026"},
+			{description: "lowercases letters", name: "SHOP", wantName: "shop"},
+			{description: "turns space into hyphen", name: "My Project", wantName: "my-project"},
+			{description: "turns underscore into hyphen", name: "My_App", wantName: "my-app"},
+			{description: "turns dot into hyphen", name: "my.app", wantName: "my-app"},
+			{description: "turns symbol into hyphen", name: "a&b", wantName: "a-b"},
+			{description: "collapses separators into one hyphen", name: "my__- .app", wantName: "my-app"},
+			{description: "trims leading and trailing separators", name: "--_app_--", wantName: "app"},
+			{description: "removes accents", name: "café", wantName: "cafe"},
+			{description: "removes accents from uppercase letters", name: "São Paulo AÇÃO", wantName: "sao-paulo-acao"},
+			{description: "treats letter without decomposition as separator", name: "a-ø-b", wantName: "a-b"},
+			{description: "trims separator left by letter without decomposition", name: "ø-app-ø", wantName: "app"},
+			{description: "treats non ascii digit as separator", name: "app١٢٣", wantName: "app"},
+			{description: "keeps name with maximum length", name: strings.Repeat("a", 63), wantName: strings.Repeat("a", 63)},
+			{description: "cuts name longer than maximum length", name: strings.Repeat("a", 70), wantName: strings.Repeat("a", 63)},
+			{description: "trims hyphen left by length cut", name: strings.Repeat("a", 62) + "_b", wantName: strings.Repeat("a", 62)},
 		}
 
 		for _, testCase := range testCases {
-			test.Run(testCase.name, func(test *testing.T) {
+			test.Run(testCase.description, func(test *testing.T) {
 				site, err := NewSite(testCase.name, test.TempDir(), test.TempDir(), &fakeWebServer{})
 				if err != nil {
 					test.Fatalf("unexpected error: %v", err)
@@ -90,8 +104,8 @@ func TestNewSite(test *testing.T) {
 					test.Errorf("name = %q, want %q", site.name, testCase.wantName)
 				}
 
-				if site.domain != testCase.wantDomain {
-					test.Errorf("domain = %q, want %q", site.domain, testCase.wantDomain)
+				if want := testCase.wantName + ".test"; site.domain != want {
+					test.Errorf("domain = %q, want %q", site.domain, want)
 				}
 			})
 		}
@@ -168,6 +182,12 @@ func TestNewSite(test *testing.T) {
 		{
 			name:             "returns error when name has no valid character",
 			siteName:         "___",
+			path:             "/projects/shop",
+			wantErrorMessage: "define site dns: site name cannot be empty",
+		},
+		{
+			name:             "returns error when name has only characters outside ascii",
+			siteName:         "øø ١٢٣",
 			path:             "/projects/shop",
 			wantErrorMessage: "define site dns: site name cannot be empty",
 		},
@@ -310,4 +330,28 @@ func TestSchemeString(test *testing.T) {
 	if got := HTTPS.String(); got != "https" {
 		test.Errorf("HTTPS = %q, want %q", got, "https")
 	}
+}
+
+func FuzzBuildDNSLabel(fuzz *testing.F) {
+	validLabel := regexp.MustCompile(`^([a-z0-9]+(-[a-z0-9]+)*)?$`)
+
+	for _, seed := range []string{"", "shop", "My_App", "--_app_--", "a-ø-b", "app١٢３", strings.Repeat("a", 62) + "_b"} {
+		fuzz.Add(seed)
+	}
+
+	fuzz.Fuzz(func(test *testing.T, name string) {
+		label := buildDNSLabel(name)
+
+		if !validLabel.MatchString(label) {
+			test.Errorf("label = %q, want only lowercase letters, digits and inner single hyphens", label)
+		}
+
+		if len(label) > maximumDNSLabelLength {
+			test.Errorf("label length = %d, want at most %d", len(label), maximumDNSLabelLength)
+		}
+
+		if again := buildDNSLabel(label); again != label {
+			test.Errorf("label = %q, normalized again = %q, want same label", label, again)
+		}
+	})
 }

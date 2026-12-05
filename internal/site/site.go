@@ -5,12 +5,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"unicode"
 
-	"github.com/gosimple/slug"
+	"golang.org/x/text/runes"
+	"golang.org/x/text/transform"
+	"golang.org/x/text/unicode/norm"
 )
 
 const (
-	caddyFileExtension = ".caddyfile"
+	caddyFileExtension    = ".caddyfile"
+	maximumDNSLabelLength = 63
 )
 
 type WebServer interface {
@@ -67,9 +72,50 @@ func (site *Site) normalizeName() error {
 		return errors.New("normalize site name: site name cannot be empty")
 	}
 
-	site.name = slug.Make(site.name)
+	transformer := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)))
+	name, _, err := transform.String(transformer, site.name)
+	if err != nil {
+		return fmt.Errorf("remove accents from site name: %w", err)
+	}
+
+	site.name = buildDNSLabel(strings.ToLower(name))
 
 	return nil
+}
+
+func buildDNSLabel(name string) string {
+	builder := strings.Builder{}
+	pendingHyphen := false
+
+	for _, character := range name {
+		if !isDNSLabelCharacter(character) {
+			pendingHyphen = true
+
+			continue
+		}
+
+		if pendingHyphen && builder.Len() > 0 {
+			builder.WriteByte('-')
+		}
+
+		pendingHyphen = false
+		builder.WriteRune(character)
+	}
+
+	label := builder.String()
+	if len(label) > maximumDNSLabelLength {
+		label = strings.TrimRight(label[:maximumDNSLabelLength], "-")
+	}
+
+	return label
+}
+
+func isDNSLabelCharacter(character rune) bool {
+	if character >= 'a' && character <= 'z' {
+		return true
+	}
+
+	return character >= '0' && character <= '9'
 }
 
 func (site *Site) definePath() error {
@@ -94,10 +140,6 @@ func (site *Site) definePath() error {
 func (site *Site) defineDNS() error {
 	if site.name == "" {
 		return errors.New("define site dns: site name cannot be empty")
-	}
-
-	if !slug.IsSlug(site.name) {
-		return errors.New("define site dns: site name must be a slug")
 	}
 
 	if err := site.checkDNSAvailability(); err != nil {
