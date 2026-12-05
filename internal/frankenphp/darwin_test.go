@@ -70,7 +70,6 @@ func (brew *fakeBrew) StartService(service string) error {
 func newTestDarwin(test *testing.T, brew *fakeBrew) *Darwin {
 	test.Helper()
 
-	test.Setenv("HOME", test.TempDir())
 	brew.prefix = test.TempDir()
 
 	err := os.Mkdir(filepath.Join(brew.prefix, "etc"), 0o755)
@@ -78,7 +77,7 @@ func newTestDarwin(test *testing.T, brew *fakeBrew) *Darwin {
 		test.Fatal(err)
 	}
 
-	darwin, err := NewDarwin(brew)
+	darwin, err := NewDarwin(brew, filepath.Join(test.TempDir(), ".config", "devhosts", "sites"))
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -115,12 +114,10 @@ func errorMessage(err error) string {
 }
 
 func TestNewDarwin(test *testing.T) {
-	test.Run("builds caddyfile path inside brew prefix and sites directory inside home", func(test *testing.T) {
-		homePath := test.TempDir()
-		test.Setenv("HOME", homePath)
+	test.Run("builds caddyfile path inside brew prefix and keeps given sites directory", func(test *testing.T) {
 		brew := &fakeBrew{prefix: "/opt/homebrew"}
 
-		darwin, err := NewDarwin(brew)
+		darwin, err := NewDarwin(brew, "/Users/me/.config/devhosts/sites")
 		if err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
@@ -128,32 +125,17 @@ func TestNewDarwin(test *testing.T) {
 		want := Darwin{
 			brew:           brew,
 			caddyfilePath:  "/opt/homebrew/etc/Caddyfile",
-			sitesDirectory: filepath.Join(homePath, ".config/devhosts/sites"),
+			sitesDirectory: "/Users/me/.config/devhosts/sites",
 		}
 		if *darwin != want {
 			test.Errorf("darwin = %+v, want %+v", *darwin, want)
 		}
 	})
 
-	test.Run("returns home directory error without darwin", func(test *testing.T) {
-		test.Setenv("HOME", "")
-
-		darwin, err := NewDarwin(&fakeBrew{prefix: "/opt/homebrew"})
-
-		if wantErrorMessage := "get user home directory: $HOME is not defined"; errorMessage(err) != wantErrorMessage {
-			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
-		}
-
-		if darwin != nil {
-			test.Errorf("darwin = %+v, want nil", darwin)
-		}
-	})
-
 	test.Run("returns prefix error without darwin", func(test *testing.T) {
-		test.Setenv("HOME", test.TempDir())
 		prefixError := errors.New("get brew prefix: exit status 1")
 
-		darwin, err := NewDarwin(&fakeBrew{prefixError: prefixError})
+		darwin, err := NewDarwin(&fakeBrew{prefixError: prefixError}, "/sites")
 
 		if !errors.Is(err, prefixError) {
 			test.Errorf("error = %v, want %v", err, prefixError)
@@ -586,6 +568,32 @@ func TestDarwinConfigure(test *testing.T) {
 
 		if want := []string{"is installed: nss"}; !reflect.DeepEqual(brew.calls, want) {
 			test.Errorf("brew calls = %q, want %q", brew.calls, want)
+		}
+	})
+}
+
+func TestDarwinReload(test *testing.T) {
+	test.Run("reloads frankenphp with main caddyfile", func(test *testing.T) {
+		frankenphpLogPath := commandtest.InstallFakeCommand(test, "frankenphp", 0)
+
+		err := (&Darwin{caddyfilePath: "/opt/homebrew/etc/Caddyfile"}).Reload()
+		if err != nil {
+			test.Fatalf("unexpected error: %v", err)
+		}
+
+		want := []string{"reload --config /opt/homebrew/etc/Caddyfile"}
+		if got := commandtest.ReadCalls(test, frankenphpLogPath); !reflect.DeepEqual(got, want) {
+			test.Errorf("frankenphp calls = %q, want %q", got, want)
+		}
+	})
+
+	test.Run("returns reload error with context", func(test *testing.T) {
+		commandtest.InstallFakeCommand(test, "frankenphp", 1)
+
+		err := (&Darwin{caddyfilePath: "/opt/homebrew/etc/Caddyfile"}).Reload()
+
+		if wantErrorMessage := "reload frankenphp: exit status 1"; errorMessage(err) != wantErrorMessage {
+			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
 		}
 	})
 }

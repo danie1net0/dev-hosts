@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"gitlab.com/danie1net0/dev-hosts/internal/command"
 )
 
 const (
@@ -29,12 +31,7 @@ type Darwin struct {
 	sitesDirectory string
 }
 
-func NewDarwin(brew Brew) (*Darwin, error) {
-	homePath, err := os.UserHomeDir()
-	if err != nil {
-		return nil, fmt.Errorf("get user home directory: %w", err)
-	}
-
+func NewDarwin(brew Brew, sitesDirectory string) (*Darwin, error) {
 	brewPrefix, err := brew.Prefix()
 	if err != nil {
 		return nil, err
@@ -43,7 +40,7 @@ func NewDarwin(brew Brew) (*Darwin, error) {
 	return &Darwin{
 		brew:           brew,
 		caddyfilePath:  filepath.Join(brewPrefix, caddyfileRelativePath),
-		sitesDirectory: filepath.Join(homePath, sitesDirectoryRelativePath),
+		sitesDirectory: sitesDirectory,
 	}, nil
 }
 
@@ -81,6 +78,14 @@ func (darwin *Darwin) Configure() error {
 		if err := step(); err != nil {
 			return err
 		}
+	}
+
+	return nil
+}
+
+func (darwin *Darwin) Reload() error {
+	if err := command.RunSilently(frankenphpBinaryName, "reload", "--config", darwin.caddyfilePath); err != nil {
+		return fmt.Errorf("reload frankenphp: %w", err)
 	}
 
 	return nil

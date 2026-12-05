@@ -7,6 +7,7 @@ import (
 type WebServer interface {
 	Install() error
 	Configure() error
+	Reload() error
 }
 
 type DNSMasq interface {

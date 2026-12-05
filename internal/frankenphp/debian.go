@@ -2,7 +2,6 @@ package frankenphp
 
 import (
 	"fmt"
-	"os"
 	"os/user"
 	"path/filepath"
 
@@ -40,17 +39,12 @@ type Debian struct {
 	sitesDirectory string
 }
 
-func NewDebian(apt Apt, systemd Systemd) (*Debian, error) {
-	homePath, err := os.UserHomeDir()
-	if err != nil {
-		return nil, fmt.Errorf("get user home directory: %w", err)
-	}
-
+func NewDebian(apt Apt, systemd Systemd, sitesDirectory string) *Debian {
 	return &Debian{
 		apt:            apt,
 		systemd:        systemd,
-		sitesDirectory: filepath.Join(homePath, sitesDirectoryRelativePath),
-	}, nil
+		sitesDirectory: sitesDirectory,
+	}
 }
 
 func (debian *Debian) Install() error {
@@ -92,6 +86,14 @@ func (debian *Debian) Configure() error {
 		if err := step(); err != nil {
 			return err
 		}
+	}
+
+	return nil
+}
+
+func (debian *Debian) Reload() error {
+	if err := command.RunSilently(frankenphpBinaryName, "reload", "--config", caddyfilePath); err != nil {
+		return fmt.Errorf("reload frankenphp: %w", err)
 	}
 
 	return nil

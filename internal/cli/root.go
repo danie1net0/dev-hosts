@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 	"gitlab.com/danie1net0/dev-hosts/internal/dnsmasq"
@@ -12,9 +13,14 @@ import (
 	"gitlab.com/danie1net0/dev-hosts/internal/system"
 )
 
+type globalPaths struct {
+	sitesDirectory string
+}
+
 type commandDependencies struct {
 	detect      func() (*system.OperatingSystem, error)
 	newServices func(operatingSystem *system.OperatingSystem) (setup.Services, error)
+	paths       globalPaths
 }
 
 func newRootCommand(dependencies commandDependencies) *cobra.Command {
@@ -33,12 +39,21 @@ an app, another one removes it.`,
 	}
 
 	rootCommand.AddCommand(newInstallCommand(dependencies))
+	rootCommand.AddCommand(newSitesCommand(dependencies))
 
 	return rootCommand
 }
 
 func Execute() {
-	os.Exit(run(buildDependencies(), os.Args[1:]))
+	paths, err := buildPaths()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+
+	dependencies := buildDependencies(paths)
+
+	os.Exit(run(dependencies, os.Args[1:]))
 }
 
 func run(dependencies commandDependencies, arguments []string) int {
@@ -53,24 +68,25 @@ func run(dependencies commandDependencies, arguments []string) int {
 	return 0
 }
 
-func buildDependencies() commandDependencies {
+func buildDependencies(paths globalPaths) commandDependencies {
 	return commandDependencies{
 		detect: system.Detect,
 		newServices: func(operatingSystem *system.OperatingSystem) (setup.Services, error) {
 			if operatingSystem.Family == system.Darwin {
-				return buildDarwinServices()
+				return buildDarwinServices(paths)
 			}
 
 			if operatingSystem.Family == system.Debian {
-				return buildDebianServices()
+				return buildDebianServices(paths)
 			}
 
 			return setup.Services{}, fmt.Errorf("services are not supported on %s", operatingSystem.Family)
 		},
+		paths: paths,
 	}
 }
 
-func buildDarwinServices() (setup.Services, error) {
+func buildDarwinServices(paths globalPaths) (setup.Services, error) {
 	brew := packagemanager.NewBrew()
 
 	dnsmasqDarwin, err := dnsmasq.NewDarwin(brew)
@@ -78,7 +94,7 @@ func buildDarwinServices() (setup.Services, error) {
 		return setup.Services{}, err
 	}
 
-	frankenphpDarwin, err := frankenphp.NewDarwin(brew)
+	frankenphpDarwin, err := frankenphp.NewDarwin(brew, paths.sitesDirectory)
 	if err != nil {
 		return setup.Services{}, err
 	}
@@ -89,17 +105,23 @@ func buildDarwinServices() (setup.Services, error) {
 	}, nil
 }
 
-func buildDebianServices() (setup.Services, error) {
+func buildDebianServices(paths globalPaths) (setup.Services, error) {
 	apt := packagemanager.NewApt()
 	systemd := system.NewSystemd()
 
-	frankenphpDebian, err := frankenphp.NewDebian(apt, systemd)
+	return setup.Services{
+		WebServer: frankenphp.NewDebian(apt, systemd, paths.sitesDirectory),
+		DNSMasq:   dnsmasq.NewDebian(apt, systemd),
+	}, nil
+}
+
+func buildPaths() (globalPaths, error) {
+	homeDirectory, err := os.UserHomeDir()
 	if err != nil {
-		return setup.Services{}, err
+		return globalPaths{}, fmt.Errorf("get user home directory: %w", err)
 	}
 
-	return setup.Services{
-		WebServer: frankenphpDebian,
-		DNSMasq:   dnsmasq.NewDebian(apt, systemd),
+	return globalPaths{
+		sitesDirectory: filepath.Join(homeDirectory, ".config", "devhosts", "sites"),
 	}, nil
 }

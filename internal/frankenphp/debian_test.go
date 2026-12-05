@@ -73,14 +73,7 @@ func (systemd *fakeSystemd) DaemonReload() error {
 func newTestDebian(test *testing.T, apt *fakeApt, systemd *fakeSystemd) *Debian {
 	test.Helper()
 
-	test.Setenv("HOME", test.TempDir())
-
-	debian, err := NewDebian(apt, systemd)
-	if err != nil {
-		test.Fatal(err)
-	}
-
-	return debian
+	return NewDebian(apt, systemd, filepath.Join(test.TempDir(), ".config", "devhosts", "sites"))
 }
 
 func wantSystemdConfig(test *testing.T) string {
@@ -109,40 +102,19 @@ func wantSystemdConfig(test *testing.T) string {
 }
 
 func TestNewDebian(test *testing.T) {
-	test.Run("builds sites directory inside home", func(test *testing.T) {
-		homePath := test.TempDir()
-		test.Setenv("HOME", homePath)
-		apt := &fakeApt{}
-		systemd := &fakeSystemd{}
+	apt := &fakeApt{}
+	systemd := &fakeSystemd{}
 
-		debian, err := NewDebian(apt, systemd)
-		if err != nil {
-			test.Fatalf("unexpected error: %v", err)
-		}
+	debian := NewDebian(apt, systemd, "/home/me/.config/devhosts/sites")
 
-		want := Debian{
-			apt:            apt,
-			systemd:        systemd,
-			sitesDirectory: filepath.Join(homePath, ".config/devhosts/sites"),
-		}
-		if *debian != want {
-			test.Errorf("debian = %+v, want %+v", *debian, want)
-		}
-	})
-
-	test.Run("returns home directory error without debian", func(test *testing.T) {
-		test.Setenv("HOME", "")
-
-		debian, err := NewDebian(&fakeApt{}, &fakeSystemd{})
-
-		if !strings.HasPrefix(errorMessage(err), "get user home directory: ") {
-			test.Errorf("error = %q, want home directory context", errorMessage(err))
-		}
-
-		if debian != nil {
-			test.Errorf("debian = %+v, want nil", debian)
-		}
-	})
+	want := Debian{
+		apt:            apt,
+		systemd:        systemd,
+		sitesDirectory: "/home/me/.config/devhosts/sites",
+	}
+	if *debian != want {
+		test.Errorf("debian = %+v, want %+v", *debian, want)
+	}
 }
 
 func TestDebianInstall(test *testing.T) {
@@ -594,6 +566,35 @@ func TestDebianConfigure(test *testing.T) {
 
 		if want := []string{"daemon reload"}; !reflect.DeepEqual(systemd.calls, want) {
 			test.Errorf("systemd calls = %q, want %q", systemd.calls, want)
+		}
+	})
+}
+
+func TestDebianReload(test *testing.T) {
+	test.Run("reloads frankenphp with devhosts caddyfile without sudo", func(test *testing.T) {
+		sudoLogPath := commandtest.InstallFakeCommand(test, "sudo", 0)
+		frankenphpLogPath := commandtest.InstallFakeCommand(test, "frankenphp", 0)
+
+		err := (&Debian{}).Reload()
+		if err != nil {
+			test.Fatalf("unexpected error: %v", err)
+		}
+
+		want := []string{"reload --config /etc/devhosts/Caddyfile"}
+		if got := commandtest.ReadCalls(test, frankenphpLogPath); !reflect.DeepEqual(got, want) {
+			test.Errorf("frankenphp calls = %q, want %q", got, want)
+		}
+
+		commandtest.AssertNoCalls(test, sudoLogPath)
+	})
+
+	test.Run("returns reload error with context", func(test *testing.T) {
+		commandtest.InstallFakeCommand(test, "frankenphp", 1)
+
+		err := (&Debian{}).Reload()
+
+		if wantErrorMessage := "reload frankenphp: exit status 1"; errorMessage(err) != wantErrorMessage {
+			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
 		}
 	})
 }

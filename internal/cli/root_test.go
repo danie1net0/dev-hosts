@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -88,9 +89,43 @@ func TestRun(test *testing.T) {
 	})
 }
 
+func TestBuildPaths(test *testing.T) {
+	test.Run("keeps sites inside devhosts config directory in home", func(test *testing.T) {
+		homePath := test.TempDir()
+		test.Setenv("HOME", homePath)
+
+		paths, err := buildPaths()
+		if err != nil {
+			test.Fatalf("unexpected error: %v", err)
+		}
+
+		if want := filepath.Join(homePath, ".config", "devhosts", "sites"); paths.sitesDirectory != want {
+			test.Errorf("sites directory = %q, want %q", paths.sitesDirectory, want)
+		}
+	})
+
+	test.Run("returns home directory error with context", func(test *testing.T) {
+		test.Setenv("HOME", "")
+
+		_, err := buildPaths()
+
+		if wantErrorMessage := "get user home directory: $HOME is not defined"; errorMessage(err) != wantErrorMessage {
+			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
+		}
+	})
+}
+
 func TestBuildDependencies(test *testing.T) {
+	test.Run("keeps given paths", func(test *testing.T) {
+		paths := globalPaths{sitesDirectory: "/home/me/.config/devhosts/sites"}
+
+		if got := buildDependencies(paths).paths; got != paths {
+			test.Errorf("paths = %+v, want %+v", got, paths)
+		}
+	})
+
 	test.Run("detects operating system with system detect", func(test *testing.T) {
-		dependencies := buildDependencies()
+		dependencies := buildDependencies(globalPaths{sitesDirectory: "/home/me/.config/devhosts/sites"})
 
 		got := reflect.ValueOf(dependencies.detect).Pointer()
 		want := reflect.ValueOf(system.Detect).Pointer()
@@ -103,7 +138,7 @@ func TestBuildDependencies(test *testing.T) {
 		commandtest.InstallFakeCommandWithOutput(test, "brew", "/opt/homebrew\n", 0)
 		operatingSystem := system.NewOperatingSystem(system.Darwin)
 
-		services, err := buildDependencies().newServices(operatingSystem)
+		services, err := buildDependencies(globalPaths{sitesDirectory: "/home/me/.config/devhosts/sites"}).newServices(operatingSystem)
 
 		if err != nil {
 			test.Fatalf("error = %v, want nil", err)
@@ -124,7 +159,7 @@ func TestBuildDependencies(test *testing.T) {
 		commandtest.InstallFakeCommand(test, "brew", 1)
 		operatingSystem := system.NewOperatingSystem(system.Darwin)
 
-		services, err := buildDependencies().newServices(operatingSystem)
+		services, err := buildDependencies(globalPaths{sitesDirectory: "/home/me/.config/devhosts/sites"}).newServices(operatingSystem)
 
 		if services != (setup.Services{}) {
 			test.Errorf("services = %+v, want empty", services)
@@ -138,7 +173,7 @@ func TestBuildDependencies(test *testing.T) {
 	test.Run("creates debian services on debian", func(test *testing.T) {
 		operatingSystem := system.NewOperatingSystem(system.Debian)
 
-		services, err := buildDependencies().newServices(operatingSystem)
+		services, err := buildDependencies(globalPaths{sitesDirectory: "/home/me/.config/devhosts/sites"}).newServices(operatingSystem)
 
 		if err != nil {
 			test.Fatalf("error = %v, want nil", err)
@@ -160,7 +195,7 @@ func TestBuildDependencies(test *testing.T) {
 		test.Run("returns error for unsupported "+string(family), func(test *testing.T) {
 			operatingSystem := system.NewOperatingSystem(family)
 
-			services, err := buildDependencies().newServices(operatingSystem)
+			services, err := buildDependencies(globalPaths{sitesDirectory: "/home/me/.config/devhosts/sites"}).newServices(operatingSystem)
 
 			if services != (setup.Services{}) {
 				test.Errorf("services = %+v, want empty", services)

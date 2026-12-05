@@ -37,6 +37,12 @@ func (webServer *fakeWebServer) Configure() error {
 	return webServer.configureError
 }
 
+func (webServer *fakeWebServer) Reload() error {
+	*webServer.calls = append(*webServer.calls, "web server reload")
+
+	return nil
+}
+
 type fakeDNSMasq struct {
 	configureError error
 	calls          *[]string

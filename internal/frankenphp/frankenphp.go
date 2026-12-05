@@ -13,11 +13,10 @@ import (
 )
 
 const (
-	frankenphpBinaryName       = "frankenphp"
-	sitesDirectoryRelativePath = ".config/devhosts/sites"
-	httpAddress                = "127.0.0.1:80"
-	adminAddress               = "127.0.0.1:2019"
-	adminConfigURL             = "http://" + adminAddress + "/config/"
+	frankenphpBinaryName = "frankenphp"
+	httpAddress          = "127.0.0.1:80"
+	adminAddress         = "127.0.0.1:2019"
+	adminConfigURL       = "http://" + adminAddress + "/config/"
 )
 
 func caddyfileLines(sitesDirectory string) []string {

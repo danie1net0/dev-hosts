@@ -32,6 +32,7 @@ type fakeWebServer struct {
 	configureError error
 	installCalls   int
 	configureCalls int
+	reloadCalls    int
 }
 
 func (webServer *fakeWebServer) Install() error {
@@ -44,6 +45,12 @@ func (webServer *fakeWebServer) Configure() error {
 	webServer.configureCalls++
 
 	return webServer.configureError
+}
+
+func (webServer *fakeWebServer) Reload() error {
+	webServer.reloadCalls++
+
+	return nil
 }
 
 type fakeDNSMasq struct {
