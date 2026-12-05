@@ -6,7 +6,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
 	"gitlab.com/danie1net0/dev-hosts/internal/command"
@@ -27,10 +26,6 @@ func caddyfileLines(sitesDirectory string) []string {
 		"",
 		fmt.Sprintf(`import "%s/*.caddyfile"`, sitesDirectory),
 	}
-}
-
-func configContent(lines []string) []byte {
-	return []byte(strings.Join(lines, "\n") + "\n")
 }
 
 func makeSitesDirectory(sitesDirectory string) error {

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"gitlab.com/danie1net0/dev-hosts/internal/command"
+	"gitlab.com/danie1net0/dev-hosts/internal/configfile"
 )
 
 type Apt struct{}
@@ -75,9 +76,9 @@ func (apt *Apt) AddRepository(repository Repository) error {
 		return fmt.Errorf("write repository key: %w", err)
 	}
 
-	repositoryLine := fmt.Sprintf("deb [signed-by=%s] %s %s %s\n", keyPath, repository.URL, repository.Suite, repository.Component)
+	repositoryLine := fmt.Sprintf("deb [signed-by=%s] %s %s %s", keyPath, repository.URL, repository.Suite, repository.Component)
 	sourceList := filepath.Join(sourcesDirectory, repository.Name+".list")
-	err = command.WriteFileAsRoot(sourceList, []byte(repositoryLine))
+	err = configfile.WriteAsRoot(sourceList, []string{repositoryLine})
 	if err != nil {
 		return fmt.Errorf("write repository line: %w", err)
 	}

@@ -55,11 +55,3 @@ func TestCheckPortAvailable(test *testing.T) {
 		}
 	})
 }
-
-func TestConfigContent(test *testing.T) {
-	got := string(configContent([]string{"first", "", "last"}))
-
-	if want := "first\n\nlast\n"; got != want {
-		test.Errorf("content = %q, want %q", got, want)
-	}
-}

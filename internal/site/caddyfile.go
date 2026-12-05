@@ -2,8 +2,8 @@ package site
 
 import (
 	"fmt"
-	"os"
-	"strings"
+
+	"gitlab.com/danie1net0/dev-hosts/internal/configfile"
 )
 
 const (
@@ -46,9 +46,7 @@ func (caddyfile *Caddyfile) Create() error {
 		"}",
 	}
 
-	caddyfileContent := []byte(strings.Join(caddyfileLines, "\n") + "\n")
-
-	if err := os.WriteFile(caddyfile.FilePath, caddyfileContent, 0o644); err != nil {
+	if err := configfile.Write(caddyfile.FilePath, caddyfileLines); err != nil {
 		return fmt.Errorf("create %s: %w", caddyfile.FileName, err)
 	}
 

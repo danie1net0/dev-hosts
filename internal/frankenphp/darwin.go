@@ -2,10 +2,10 @@ package frankenphp
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"gitlab.com/danie1net0/dev-hosts/internal/command"
+	"gitlab.com/danie1net0/dev-hosts/internal/configfile"
 )
 
 const (
@@ -104,7 +104,7 @@ func (darwin *Darwin) installNSS() error {
 }
 
 func (darwin *Darwin) writeCaddyfile() error {
-	if err := os.WriteFile(darwin.caddyfilePath, configContent(caddyfileLines(darwin.sitesDirectory)), 0o644); err != nil {
+	if err := configfile.Write(darwin.caddyfilePath, caddyfileLines(darwin.sitesDirectory)); err != nil {
 		return fmt.Errorf("write caddyfile: %w", err)
 	}
 

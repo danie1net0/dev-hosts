@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"net"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"gitlab.com/danie1net0/dev-hosts/internal/command"
+	"gitlab.com/danie1net0/dev-hosts/internal/configfile"
 )
 
 const (
@@ -60,13 +60,9 @@ func writeConfig(path string, lines []string) error {
 		return fmt.Errorf("install directory for %s: %w", path, err)
 	}
 
-	if err := command.WriteFileAsRoot(path, configContent(lines)); err != nil {
+	if err := configfile.WriteAsRoot(path, lines); err != nil {
 		return fmt.Errorf("write config file %s: %w", path, err)
 	}
 
 	return nil
-}
-
-func configContent(lines []string) []byte {
-	return []byte(strings.Join(lines, "\n") + "\n")
 }

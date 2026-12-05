@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"gitlab.com/danie1net0/dev-hosts/internal/command"
+	"gitlab.com/danie1net0/dev-hosts/internal/configfile"
 )
 
 const resolverConfigPath = "/etc/resolver/test"
@@ -73,7 +74,7 @@ func (darwin *Darwin) writeDnsmasqConfig() error {
 		return fmt.Errorf("create %s: %w", darwin.dnsmasqConfigDirectory, err)
 	}
 
-	if err := os.WriteFile(darwin.dnsmasqConfigPath, configContent(dnsmasqConfigLines()), 0o644); err != nil {
+	if err := configfile.Write(darwin.dnsmasqConfigPath, dnsmasqConfigLines()); err != nil {
 		return fmt.Errorf("write %s: %w", darwin.dnsmasqConfigPath, err)
 	}
 

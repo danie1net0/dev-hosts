@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"gitlab.com/danie1net0/dev-hosts/internal/command"
+	"gitlab.com/danie1net0/dev-hosts/internal/configfile"
 	"gitlab.com/danie1net0/dev-hosts/internal/packagemanager"
 )
 
@@ -116,7 +117,7 @@ func (debian *Debian) writeCaddyfile() error {
 		return fmt.Errorf("install directory for %s: %w", caddyfileDirectory, err)
 	}
 
-	if err := command.WriteFileAsRoot(caddyfilePath, configContent(caddyfileLines(debian.sitesDirectory))); err != nil {
+	if err := configfile.WriteAsRoot(caddyfilePath, caddyfileLines(debian.sitesDirectory)); err != nil {
 		return fmt.Errorf("write config file %s: %w", caddyfilePath, err)
 	}
 
@@ -161,7 +162,7 @@ func (debian *Debian) writeSystemdConfig() error {
 		"ExecReload=" + fmt.Sprintf("%s reload --config %s --force", frankenphpBinaryPath, caddyfilePath),
 	}
 
-	if err := command.WriteFileAsRoot(systemdConfigPath, configContent(systemdConfigLines)); err != nil {
+	if err := configfile.WriteAsRoot(systemdConfigPath, systemdConfigLines); err != nil {
 		return fmt.Errorf("write frankenphp systemd config: %w", err)
 	}
 
