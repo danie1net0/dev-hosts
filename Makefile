@@ -1,11 +1,13 @@
 BINARY := devhosts
+SHORT_BINARY := dh
 PACKAGE := ./cmd/devhosts
 BIN_DIRECTORY := bin
+LOCAL_BIN_DIRECTORY := ~/.local/bin
 LINUX_ARCHITECTURE ?= arm64
 LINUX_BINARY := $(BIN_DIRECTORY)/$(BINARY)-linux-$(LINUX_ARCHITECTURE)
 MACHINES ?= debian fedora arch ubuntu
 
-.PHONY: run build linux run-linux test vet fmt check clean
+.PHONY: run build linux run-linux install test vet fmt check clean
 
 run:
 	go run $(PACKAGE) $(ARGS)
@@ -21,6 +23,11 @@ run-linux: linux
 		echo "== $$machine"; \
 		orb -m $$machine ./$(LINUX_BINARY) || exit 1; \
 	done
+
+install:
+	mkdir -p $(LOCAL_BIN_DIRECTORY)
+	go build -o $(LOCAL_BIN_DIRECTORY)/$(BINARY) $(PACKAGE)
+	ln -sf $(BINARY) $(LOCAL_BIN_DIRECTORY)/$(SHORT_BINARY)
 
 test:
 	go test -race -cover ./...
