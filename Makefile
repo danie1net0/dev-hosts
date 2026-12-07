@@ -7,7 +7,7 @@ LINUX_ARCHITECTURE ?= arm64
 LINUX_BINARY := $(BIN_DIRECTORY)/$(BINARY)-linux-$(LINUX_ARCHITECTURE)
 MACHINES ?= debian fedora arch ubuntu
 
-.PHONY: run build linux run-linux install test vet fmt check clean
+.PHONY: run build linux run-linux install test vet lint fmt check clean
 
 run:
 	go run $(PACKAGE) $(ARGS)
@@ -35,10 +35,13 @@ test:
 vet:
 	go vet ./...
 
-fmt:
-	gofmt -w .
+lint:
+	golangci-lint run ./...
 
-check: vet test
+fmt:
+	golangci-lint fmt ./...
+
+check: vet lint test
 	@unformatted="$$(gofmt -l .)"; \
 	if [ -n "$$unformatted" ]; then \
 		echo "arquivos sem gofmt:"; \
