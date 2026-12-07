@@ -293,7 +293,7 @@ func TestSitesLinkCommand(test *testing.T) {
 
 		result := executeCommand(dependencies, "sites", "link")
 
-		if wantErrorMessage := "reload web server: exit status 1"; errorMessage(result.err) != wantErrorMessage {
+		if wantErrorMessage := "exit status 1"; errorMessage(result.err) != wantErrorMessage {
 			test.Errorf("error = %q, want %q", errorMessage(result.err), wantErrorMessage)
 		}
 

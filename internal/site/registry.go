@@ -1,7 +1,9 @@
 package site
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"strings"
 )
@@ -30,4 +32,17 @@ func (registry *Registry) readSite(fileName string) (*Site, error) {
 		scheme:         caddyfile.Scheme,
 		caddyfileData:  *caddyfile,
 	}, nil
+}
+
+func (registry *Registry) find(name string) (*Site, error) {
+	linkedSite, err := registry.readSite(name + caddyFileExtension)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("site %s is not linked", name)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	return linkedSite, err
 }

@@ -18,10 +18,6 @@ const (
 	maximumDNSLabelLength = 63
 )
 
-type WebServer interface {
-	Reload() error
-}
-
 type Site struct {
 	name           string
 	domain         string
@@ -86,19 +82,89 @@ func (site *Site) loadCaddyfileData() {
 }
 
 func (site *Site) normalizeName() error {
-	if site.name == "" {
-		return errors.New("normalize site name: site name cannot be empty")
+	normalizedName, err := normalizeName(site.name)
+	if err != nil {
+		return err
+	}
+
+	site.name = normalizedName
+
+	return nil
+}
+
+func (site *Site) definePath() error {
+	if site.sitePath == "" {
+		return errors.New("define site path: site path cannot be empty")
+	}
+
+	fileExists, err := checkFileExists(filepath.Join(site.sitePath, "public", "index.php"))
+	if fileExists {
+		site.sitePath = filepath.Join(site.sitePath, "public")
+
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (site *Site) defineDNS() error {
+	if err := site.checkDNSAvailability(); err != nil {
+		return err
+	}
+
+	site.domain = site.name + ".test"
+
+	return nil
+}
+
+func (site *Site) caddyfilePath() string {
+	return filepath.Join(site.sitesDirectory, site.name+caddyFileExtension)
+}
+
+func (site *Site) checkDNSAvailability() error {
+	fileExists, err := checkFileExists(site.caddyfilePath())
+	if fileExists {
+		return fmt.Errorf("DNS name %s is already in use", site.name)
+	}
+
+	return err
+}
+
+func checkFileExists(filePath string) (bool, error) {
+	_, err := os.Lstat(filePath)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+
+	if err != nil {
+		return false, fmt.Errorf("error checking file existence: %w", err)
+	}
+
+	return true, nil
+}
+
+func normalizeName(name string) (string, error) {
+	if name == "" {
+		return "", errors.New("normalize site name: site name cannot be empty")
 	}
 
 	transformer := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)))
-	name, _, err := transform.String(transformer, site.name)
+	name, _, err := transform.String(transformer, name)
 	if err != nil {
-		return fmt.Errorf("remove accents from site name: %w", err)
+		return "", fmt.Errorf("remove accents from site name: %w", err)
 	}
 
-	site.name = buildDNSLabel(strings.ToLower(name))
+	name = buildDNSLabel(strings.ToLower(name))
 
-	return nil
+	if name == "" {
+		return "", errors.New("normalize site name: site name has no valid characters")
+	}
+
+	return name, nil
 }
 
 func buildDNSLabel(name string) string {
@@ -134,71 +200,4 @@ func isDNSLabelCharacter(character rune) bool {
 	}
 
 	return character >= '0' && character <= '9'
-}
-
-func (site *Site) definePath() error {
-	if site.sitePath == "" {
-		return errors.New("define site path: site path cannot be empty")
-	}
-
-	fileExists, err := checkFileExists(filepath.Join(site.sitePath, "public", "index.php"))
-	if fileExists {
-		site.sitePath = filepath.Join(site.sitePath, "public")
-
-		return nil
-	}
-
-	if err != nil {
-		return err
-	}
-
-	return nil
-}
-
-func (site *Site) defineDNS() error {
-	if site.name == "" {
-		return errors.New("define site dns: site name cannot be empty")
-	}
-
-	if err := site.checkDNSAvailability(); err != nil {
-		return err
-	}
-
-	site.domain = site.name + ".test"
-
-	return nil
-}
-
-func (site *Site) caddyfilePath() string {
-	return filepath.Join(site.sitesDirectory, site.name+caddyFileExtension)
-}
-
-func (site *Site) checkDNSAvailability() error {
-	fileExists, err := checkFileExists(site.caddyfilePath())
-	if fileExists {
-		return fmt.Errorf("DNS name %s is already in use", site.name)
-	}
-
-	return err
-}
-
-func (site *Site) reloadWebServer() error {
-	if err := site.webServer.Reload(); err != nil {
-		return fmt.Errorf("reload web server: %w", err)
-	}
-
-	return nil
-}
-
-func checkFileExists(filePath string) (bool, error) {
-	_, err := os.Lstat(filePath)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-
-	if err != nil {
-		return false, fmt.Errorf("error checking file existence: %w", err)
-	}
-
-	return true, nil
 }

@@ -187,13 +187,13 @@ func TestNewSite(test *testing.T) {
 			name:             "returns error when name has no valid character",
 			siteName:         "___",
 			path:             "/projects/shop",
-			wantErrorMessage: "define site dns: site name cannot be empty",
+			wantErrorMessage: "normalize site name: site name has no valid characters",
 		},
 		{
 			name:             "returns error when name has only characters outside ascii",
 			siteName:         "øø ١٢٣",
 			path:             "/projects/shop",
-			wantErrorMessage: "define site dns: site name cannot be empty",
+			wantErrorMessage: "normalize site name: site name has no valid characters",
 		},
 		{
 			name:             "returns error for empty path",
@@ -306,7 +306,7 @@ func TestSiteLink(test *testing.T) {
 		}
 	})
 
-	test.Run("returns reload error with context", func(test *testing.T) {
+	test.Run("returns reload error unchanged", func(test *testing.T) {
 		reloadError := errors.New("exit status 1")
 
 		site, err := NewSite("shop", test.TempDir(), test.TempDir(), HTTP, &fakeWebServer{reloadError: reloadError})
@@ -316,12 +316,8 @@ func TestSiteLink(test *testing.T) {
 
 		err = site.Link()
 
-		if !errors.Is(err, reloadError) {
+		if err != reloadError {
 			test.Errorf("error = %v, want %v", err, reloadError)
-		}
-
-		if wantErrorMessage := "reload web server: exit status 1"; errorMessage(err) != wantErrorMessage {
-			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
 		}
 	})
 }
