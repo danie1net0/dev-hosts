@@ -27,15 +27,17 @@ type Site struct {
 	domain         string
 	sitePath       string
 	sitesDirectory string
+	scheme         Scheme
 	caddyfileData  Caddyfile
 	webServer      WebServer
 }
 
-func NewSite(name string, path string, sitesDirectory string, webServer WebServer) (*Site, error) {
+func NewSite(name string, path string, sitesDirectory string, scheme Scheme, webServer WebServer) (*Site, error) {
 	site := &Site{
 		name:           name,
 		sitePath:       path,
 		sitesDirectory: sitesDirectory,
+		scheme:         scheme,
 		webServer:      webServer,
 	}
 
@@ -56,19 +58,27 @@ func NewSite(name string, path string, sitesDirectory string, webServer WebServe
 	return site, nil
 }
 
+func (site *Site) Name() string {
+	return site.name
+}
+
 func (site *Site) URL() string {
-	return site.caddyfileData.Scheme.String() + "://" + site.domain
+	return site.scheme.String() + "://" + site.domain
 }
 
 func (site *Site) Path() string {
 	return site.sitePath
 }
 
+func (site *Site) UseHTTPS() bool {
+	return site.scheme == HTTPS
+}
+
 func (site *Site) loadCaddyfileData() {
 	site.caddyfileData = Caddyfile{
 		FileName:     site.name + ".caddyfile",
 		FilePath:     site.caddyfilePath(),
-		Scheme:       HTTP,
+		Scheme:       site.scheme,
 		Hostname:     site.domain,
 		DocumentRoot: site.sitePath,
 		Handler:      PHPServer,

@@ -1,9 +1,12 @@
 package cli
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
+	"strings"
+	"text/tabwriter"
 )
 
 const (
@@ -52,6 +55,24 @@ func (console *console) StepStarted(description string) {
 
 func (console *console) StepFinished(description string) {
 	write(console.output, console.colorOutput, description+": done", paint(greenStyle, "✓")+" "+description)
+}
+
+func (console *console) Table(headers []string, rows [][]string) {
+	buffer := bytes.Buffer{}
+	writer := tabwriter.NewWriter(&buffer, 0, 0, 2, ' ', 0)
+
+	fmt.Fprintln(writer, strings.Join(headers, "\t"))
+
+	for _, row := range rows {
+		fmt.Fprintln(writer, strings.Join(row, "\t"))
+	}
+
+	writer.Flush()
+
+	header, body, _ := strings.Cut(buffer.String(), "\n")
+
+	write(console.output, console.colorOutput, header, paint(boldStyle, header))
+	fmt.Fprint(console.output, body)
 }
 
 func write(writer io.Writer, colored bool, plain string, styled string) {

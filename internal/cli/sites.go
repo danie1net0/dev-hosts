@@ -20,7 +20,7 @@ list the linked sites and remove the ones you no longer need.`,
 	}
 
 	command.AddCommand(
-		newSitesListCommand(),
+		newSitesListCommand(dependencies),
 		newSitesLinkCommand(dependencies),
 	)
 

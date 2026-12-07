@@ -219,3 +219,65 @@ func TestSupportsColor(test *testing.T) {
 		}
 	})
 }
+
+func TestConsoleTable(test *testing.T) {
+	headers := []string{"NAME", "URL", "PATH"}
+	rows := [][]string{
+		{"shop", "http://shop.test", "/projects/shop/public"},
+		{"my-app", "http://my-app.test", "/projects/My_App"},
+	}
+
+	test.Run("aligns columns in plain text", func(test *testing.T) {
+		console, output, errorOutput := bufferedConsole()
+
+		console.Table(headers, rows)
+
+		want := "NAME    URL                 PATH\n" +
+			"shop    http://shop.test    /projects/shop/public\n" +
+			"my-app  http://my-app.test  /projects/My_App\n"
+		if output.String() != want {
+			test.Errorf("output = %q, want %q", output.String(), want)
+		}
+
+		if errorOutput.Len() != 0 {
+			test.Errorf("error output = %q, want empty", errorOutput.String())
+		}
+	})
+
+	test.Run("styles header without breaking alignment", func(test *testing.T) {
+		output := &bytes.Buffer{}
+		console := &console{output: output, errorOutput: &bytes.Buffer{}, colorOutput: true}
+
+		console.Table(headers, rows)
+
+		want := "\033[1mNAME    URL                 PATH\033[0m\n" +
+			"shop    http://shop.test    /projects/shop/public\n" +
+			"my-app  http://my-app.test  /projects/My_App\n"
+		if output.String() != want {
+			test.Errorf("output = %q, want %q", output.String(), want)
+		}
+	})
+
+	test.Run("aligns columns with accented text", func(test *testing.T) {
+		console, output, _ := bufferedConsole()
+
+		console.Table([]string{"NAME", "PATH"}, [][]string{{"açaí", "/projects/acai"}, {"a", "/b"}})
+
+		want := "NAME  PATH\n" +
+			"açaí  /projects/acai\n" +
+			"a     /b\n"
+		if output.String() != want {
+			test.Errorf("output = %q, want %q", output.String(), want)
+		}
+	})
+
+	test.Run("writes only header without rows", func(test *testing.T) {
+		console, output, _ := bufferedConsole()
+
+		console.Table(headers, nil)
+
+		if want := "NAME  URL  PATH\n"; output.String() != want {
+			test.Errorf("output = %q, want %q", output.String(), want)
+		}
+	})
+}

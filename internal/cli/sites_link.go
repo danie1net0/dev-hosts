@@ -50,7 +50,7 @@ Linking a name that already points to another directory fails.`,
 				return err
 			}
 
-			targetSite, err := site.NewSite(arguments[0], currentDirectory, dependencies.paths.sitesDirectory, services.WebServer)
+			targetSite, err := site.NewSite(arguments[0], currentDirectory, dependencies.paths.sitesDirectory, site.HTTP, services.WebServer)
 			if err != nil {
 				return err
 			}

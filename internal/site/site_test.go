@@ -95,7 +95,7 @@ func TestNewSite(test *testing.T) {
 
 		for _, testCase := range testCases {
 			test.Run(testCase.description, func(test *testing.T) {
-				site, err := NewSite(testCase.name, test.TempDir(), test.TempDir(), &fakeWebServer{})
+				site, err := NewSite(testCase.name, test.TempDir(), test.TempDir(), HTTP, &fakeWebServer{})
 				if err != nil {
 					test.Fatalf("unexpected error: %v", err)
 				}
@@ -119,7 +119,7 @@ func TestNewSite(test *testing.T) {
 		projectDirectory := test.TempDir()
 		writeFile(test, filepath.Join(projectDirectory, "public", "index.php"), "<?php")
 
-		site, err := NewSite("shop", projectDirectory, test.TempDir(), &fakeWebServer{})
+		site, err := NewSite("shop", projectDirectory, test.TempDir(), HTTP, &fakeWebServer{})
 		if err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
@@ -133,7 +133,7 @@ func TestNewSite(test *testing.T) {
 		projectDirectory := test.TempDir()
 		makeDirectory(test, filepath.Join(projectDirectory, "public"))
 
-		site, err := NewSite("shop", projectDirectory, test.TempDir(), &fakeWebServer{})
+		site, err := NewSite("shop", projectDirectory, test.TempDir(), HTTP, &fakeWebServer{})
 		if err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
@@ -146,7 +146,7 @@ func TestNewSite(test *testing.T) {
 	test.Run("keeps caddyfile inside sites directory", func(test *testing.T) {
 		sitesDirectory := test.TempDir()
 
-		site, err := NewSite("My Project", test.TempDir(), sitesDirectory, &fakeWebServer{})
+		site, err := NewSite("My Project", test.TempDir(), sitesDirectory, HTTP, &fakeWebServer{})
 		if err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
@@ -160,7 +160,7 @@ func TestNewSite(test *testing.T) {
 		sitesDirectory := test.TempDir()
 		writeFile(test, filepath.Join(sitesDirectory, "shop.caddyfile"), "http://shop.test {}\n")
 
-		site, err := NewSite("Shop", test.TempDir(), sitesDirectory, &fakeWebServer{})
+		site, err := NewSite("Shop", test.TempDir(), sitesDirectory, HTTP, &fakeWebServer{})
 
 		if wantErrorMessage := "DNS name shop is already in use"; errorMessage(err) != wantErrorMessage {
 			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
@@ -205,7 +205,7 @@ func TestNewSite(test *testing.T) {
 
 	for _, errorCase := range errorCases {
 		test.Run(errorCase.name, func(test *testing.T) {
-			site, err := NewSite(errorCase.siteName, errorCase.path, test.TempDir(), &fakeWebServer{})
+			site, err := NewSite(errorCase.siteName, errorCase.path, test.TempDir(), HTTP, &fakeWebServer{})
 
 			if errorMessage(err) != errorCase.wantErrorMessage {
 				test.Errorf("error = %q, want %q", errorMessage(err), errorCase.wantErrorMessage)
@@ -230,7 +230,7 @@ func TestSiteLink(test *testing.T) {
 			}
 		}
 
-		site, err := NewSite("shop", projectDirectory, sitesDirectory, webServer)
+		site, err := NewSite("shop", projectDirectory, sitesDirectory, HTTP, webServer)
 		if err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
@@ -266,7 +266,7 @@ func TestSiteLink(test *testing.T) {
 		sitesDirectory := test.TempDir()
 		projectDirectory := makeDirectory(test, filepath.Join(test.TempDir(), "My Project"))
 
-		site, err := NewSite("shop", projectDirectory, sitesDirectory, &fakeWebServer{})
+		site, err := NewSite("shop", projectDirectory, sitesDirectory, HTTP, &fakeWebServer{})
 		if err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
@@ -286,7 +286,7 @@ func TestSiteLink(test *testing.T) {
 		sitesDirectory := filepath.Join(test.TempDir(), "missing")
 		webServer := &fakeWebServer{}
 
-		site, err := NewSite("shop", test.TempDir(), sitesDirectory, webServer)
+		site, err := NewSite("shop", test.TempDir(), sitesDirectory, HTTP, webServer)
 		if err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
@@ -309,7 +309,7 @@ func TestSiteLink(test *testing.T) {
 	test.Run("returns reload error with context", func(test *testing.T) {
 		reloadError := errors.New("exit status 1")
 
-		site, err := NewSite("shop", test.TempDir(), test.TempDir(), &fakeWebServer{reloadError: reloadError})
+		site, err := NewSite("shop", test.TempDir(), test.TempDir(), HTTP, &fakeWebServer{reloadError: reloadError})
 		if err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
