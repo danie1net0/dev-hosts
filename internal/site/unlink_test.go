@@ -155,7 +155,9 @@ func TestRegistryUnlink(test *testing.T) {
 		}
 
 		test.Cleanup(func() {
-			os.Chmod(sitesDirectory, 0o755)
+			if err := os.Chmod(sitesDirectory, 0o755); err != nil {
+				test.Error(err)
+			}
 		})
 
 		webServer := &fakeWebServer{}

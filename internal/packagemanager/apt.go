@@ -30,15 +30,15 @@ func NewApt() *Apt {
 	return &Apt{}
 }
 
-func (apt *Apt) Name() string {
+func (*Apt) Name() string {
 	return "apt"
 }
 
-func (apt *Apt) Install(packages ...string) error {
+func (*Apt) Install(packages ...string) error {
 	return command.RunAsRoot("apt-get", append([]string{"install", "-y"}, packages...)...)
 }
 
-func (apt *Apt) IsInstalled(packageName string) bool {
+func (*Apt) IsInstalled(packageName string) bool {
 	output, err := command.Output("dpkg-query", "-W", "-f=${Status}", packageName)
 	if err != nil {
 		return false
@@ -49,7 +49,7 @@ func (apt *Apt) IsInstalled(packageName string) bool {
 	return len(fields) == 3 && fields[2] == "installed"
 }
 
-func (apt *Apt) AddRepository(repository Repository) error {
+func (*Apt) AddRepository(repository Repository) error {
 	response, err := http.Get(repository.KeyURL)
 	if err != nil {
 		return fmt.Errorf("download repository key: %w", err)

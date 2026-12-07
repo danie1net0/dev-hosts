@@ -68,6 +68,7 @@ func run(dependencies commandDependencies, arguments []string, console *console)
 	err := command.Execute()
 	if err != nil {
 		console.Error(err)
+
 		return 1
 	}
 

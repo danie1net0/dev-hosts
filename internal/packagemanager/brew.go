@@ -13,7 +13,7 @@ func NewBrew() *Brew {
 	return &Brew{}
 }
 
-func (brew *Brew) Name() string {
+func (*Brew) Name() string {
 	return "brew"
 }
 

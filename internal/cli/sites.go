@@ -16,7 +16,7 @@ Each site maps a local domain, such as myapp.test, to a project
 directory served by FrankenPHP. Use the subcommands to link a project,
 list the linked sites and remove the ones you no longer need.`,
 		Args: cobra.NoArgs,
-		RunE: func(command *cobra.Command, arguments []string) error {
+		RunE: func(command *cobra.Command, _ []string) error {
 			return command.Help()
 		},
 	}

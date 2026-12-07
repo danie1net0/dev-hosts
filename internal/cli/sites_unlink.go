@@ -51,7 +51,7 @@ my-app.test. The project directory itself is never touched.`,
 				return err
 			}
 
-			console.Success(fmt.Sprintf("Unlinked %s", unlinkedSite.URL()))
+			console.Success("Unlinked " + unlinkedSite.URL())
 
 			return nil
 		},

@@ -11,7 +11,7 @@ func newSitesListCommand(dependencies commandDependencies) *cobra.Command {
 		Short: "List the linked sites",
 		Long:  `list shows every site linked with devhosts, with its local domain and the project directory it serves.`,
 		Args:  cobra.NoArgs,
-		RunE: func(command *cobra.Command, arguments []string) error {
+		RunE: func(command *cobra.Command, _ []string) error {
 			console := newConsole(command.OutOrStdout(), command.ErrOrStderr())
 
 			registry := site.NewRegistry(dependencies.paths.sitesDirectory)

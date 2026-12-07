@@ -92,7 +92,7 @@ func (debian *Debian) Configure() error {
 	return nil
 }
 
-func (debian *Debian) Reload() error {
+func (*Debian) Reload() error {
 	if err := command.RunSilently(frankenphpBinaryName, "reload", "--config", caddyfilePath); err != nil {
 		return fmt.Errorf("reload frankenphp: %w", err)
 	}
@@ -128,11 +128,11 @@ func (debian *Debian) makeSitesDirectory() error {
 	return makeSitesDirectory(debian.sitesDirectory)
 }
 
-func (debian *Debian) validateCaddyfile() error {
+func (*Debian) validateCaddyfile() error {
 	return validateCaddyfile(caddyfilePath)
 }
 
-func (debian *Debian) writeSystemdConfig() error {
+func (*Debian) writeSystemdConfig() error {
 	currentUser, err := user.Current()
 	if err != nil {
 		return fmt.Errorf("get current user: %w", err)

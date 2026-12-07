@@ -2,7 +2,7 @@ package packagemanager
 
 import (
 	"errors"
-	"io"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
@@ -120,8 +120,8 @@ func newKeyServer(test *testing.T, handler http.HandlerFunc) *httptest.Server {
 	return server
 }
 
-func serveRepositoryKey(writer http.ResponseWriter, request *http.Request) {
-	io.WriteString(writer, repositoryKey)
+func serveRepositoryKey(writer http.ResponseWriter, _ *http.Request) {
+	fmt.Fprint(writer, repositoryKey)
 }
 
 func repositoryFor(server *httptest.Server) Repository {
@@ -188,16 +188,16 @@ func TestAptAddRepository(test *testing.T) {
 	}{
 		{
 			name: "returns status error without changing system when key is not found",
-			handler: func(writer http.ResponseWriter, request *http.Request) {
+			handler: func(writer http.ResponseWriter, _ *http.Request) {
 				writer.WriteHeader(http.StatusNotFound)
 			},
 			wantErrorMessage: "download repository key with status 404",
 		},
 		{
 			name: "returns read error without changing system when download is interrupted",
-			handler: func(writer http.ResponseWriter, request *http.Request) {
+			handler: func(writer http.ResponseWriter, _ *http.Request) {
 				writer.Header().Set("Content-Length", "1000")
-				io.WriteString(writer, repositoryKey)
+				fmt.Fprint(writer, repositoryKey)
 			},
 			wantErrorMessage: "read repository key: unexpected EOF",
 		},

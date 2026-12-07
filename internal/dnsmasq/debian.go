@@ -92,7 +92,7 @@ func (debian *Debian) installPackage(name string) error {
 	return nil
 }
 
-func (debian *Debian) writeDnsmasqConfig() error {
+func (*Debian) writeDnsmasqConfig() error {
 	if err := writeConfig(dnsmasqConfigPath, dnsmasqConfigLines()); err != nil {
 		return err
 	}
@@ -104,7 +104,7 @@ func (debian *Debian) writeDnsmasqConfig() error {
 	return nil
 }
 
-func (debian *Debian) writeResolvedConfig() error {
+func (*Debian) writeResolvedConfig() error {
 	resolvedConfigLines := []string{
 		"[Resolve]",
 		"DNS=" + net.JoinHostPort(dnsmasqAddress, dnsmasqPort),

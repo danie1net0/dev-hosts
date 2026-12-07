@@ -91,7 +91,7 @@ func (darwin *Darwin) writeDnsmasqConfig() error {
 	return nil
 }
 
-func (darwin *Darwin) writeResolverConfig() error {
+func (*Darwin) writeResolverConfig() error {
 	resolverConfigLines := []string{
 		"nameserver " + dnsmasqAddress,
 		"port " + dnsmasqPort,

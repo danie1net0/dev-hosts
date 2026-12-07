@@ -19,7 +19,7 @@ and apt on Debian-based distributions. You may be asked for your sudo
 password to change system DNS settings. Packages that are already
 installed are skipped, so it is safe to run install again.`,
 		Args: cobra.NoArgs,
-		RunE: func(command *cobra.Command, arguments []string) error {
+		RunE: func(command *cobra.Command, _ []string) error {
 			console := newConsole(command.OutOrStdout(), command.ErrOrStderr())
 
 			console.Info("Detecting operating system...")
