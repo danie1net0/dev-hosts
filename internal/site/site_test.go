@@ -107,6 +107,10 @@ func TestNewSite(test *testing.T) {
 				if want := testCase.wantName + ".test"; site.domain != want {
 					test.Errorf("domain = %q, want %q", site.domain, want)
 				}
+
+				if want := "http://" + testCase.wantName + ".test"; site.URL() != want {
+					test.Errorf("url = %q, want %q", site.URL(), want)
+				}
 			})
 		}
 	})
@@ -120,8 +124,8 @@ func TestNewSite(test *testing.T) {
 			test.Fatalf("unexpected error: %v", err)
 		}
 
-		if want := filepath.Join(projectDirectory, "public"); site.sitePath != want {
-			test.Errorf("site path = %q, want %q", site.sitePath, want)
+		if want := filepath.Join(projectDirectory, "public"); site.Path() != want {
+			test.Errorf("site path = %q, want %q", site.Path(), want)
 		}
 	})
 
@@ -134,8 +138,8 @@ func TestNewSite(test *testing.T) {
 			test.Fatalf("unexpected error: %v", err)
 		}
 
-		if site.sitePath != projectDirectory {
-			test.Errorf("site path = %q, want %q", site.sitePath, projectDirectory)
+		if site.Path() != projectDirectory {
+			test.Errorf("site path = %q, want %q", site.Path(), projectDirectory)
 		}
 	})
 

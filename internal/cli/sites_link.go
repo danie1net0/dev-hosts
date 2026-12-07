@@ -29,6 +29,8 @@ and Symfony projects, public is served instead of the project root.
 Linking a name that already points to another directory fails.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(command *cobra.Command, arguments []string) error {
+			console := newConsole(command.OutOrStdout(), command.ErrOrStderr())
+
 			currentDirectory, err := os.Getwd()
 			if err != nil {
 				return fmt.Errorf("unable to identify the current directory: %w", err)
@@ -53,9 +55,13 @@ Linking a name that already points to another directory fails.`,
 				return err
 			}
 
+			console.Info("Linking site...")
+
 			if err := targetSite.Link(); err != nil {
 				return err
 			}
+
+			console.Success(fmt.Sprintf("Linked %s -> %s", targetSite.URL(), targetSite.Path()))
 
 			return nil
 		},

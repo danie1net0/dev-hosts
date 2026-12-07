@@ -56,6 +56,14 @@ func NewSite(name string, path string, sitesDirectory string, webServer WebServe
 	return site, nil
 }
 
+func (site *Site) URL() string {
+	return site.caddyfileData.Scheme.String() + "://" + site.domain
+}
+
+func (site *Site) Path() string {
+	return site.sitePath
+}
+
 func (site *Site) loadCaddyfileData() {
 	site.caddyfileData = Caddyfile{
 		FileName:     site.name + ".caddyfile",

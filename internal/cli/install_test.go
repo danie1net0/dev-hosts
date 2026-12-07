@@ -30,6 +30,7 @@ type commandResult struct {
 type fakeWebServer struct {
 	installError   error
 	configureError error
+	reloadError    error
 	installCalls   int
 	configureCalls int
 	reloadCalls    int
@@ -50,7 +51,7 @@ func (webServer *fakeWebServer) Configure() error {
 func (webServer *fakeWebServer) Reload() error {
 	webServer.reloadCalls++
 
-	return nil
+	return webServer.reloadError
 }
 
 type fakeDNSMasq struct {
@@ -264,14 +265,17 @@ func TestInstallCommand(test *testing.T) {
 		}
 	})
 
-	test.Run("prints error without usage when install fails", func(test *testing.T) {
+	test.Run("leaves error printing to caller", func(test *testing.T) {
 		services := setup.Services{WebServer: &fakeWebServer{installError: installError}, DNSMasq: &fakeDNSMasq{}}
 
 		result := executeCommand(dependenciesWith(debianOperatingSystem(), services), "install")
 
-		wantErrorOutput := "Error: install frankenphp: download failed\n"
-		if result.errorOutput != wantErrorOutput {
-			test.Errorf("error output = %q, want %q", result.errorOutput, wantErrorOutput)
+		if !errors.Is(result.err, installError) {
+			test.Errorf("error = %v, want %v", result.err, installError)
+		}
+
+		if result.errorOutput != "" {
+			test.Errorf("error output = %q, want empty", result.errorOutput)
 		}
 	})
 

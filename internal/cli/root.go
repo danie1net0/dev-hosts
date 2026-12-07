@@ -35,7 +35,8 @@ DNS resolution for local domains with dnsmasq and a web server with
 FrankenPHP, serving trusted HTTPS certificates from its own local
 certificate authority. No GUI and no manual setup: one command publishes
 an app, another one removes it.`,
-		SilenceUsage: true,
+		SilenceUsage:  true,
+		SilenceErrors: true,
 	}
 
 	rootCommand.AddCommand(newInstallCommand(dependencies))
@@ -45,23 +46,28 @@ an app, another one removes it.`,
 }
 
 func Execute() {
+	console := newConsole(os.Stdout, os.Stderr)
+
 	paths, err := buildPaths()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		console.Error(err)
 		os.Exit(1)
 	}
 
 	dependencies := buildDependencies(paths)
 
-	os.Exit(run(dependencies, os.Args[1:]))
+	os.Exit(run(dependencies, os.Args[1:], console))
 }
 
-func run(dependencies commandDependencies, arguments []string) int {
+func run(dependencies commandDependencies, arguments []string, console *console) int {
 	command := newRootCommand(dependencies)
 	command.SetArgs(arguments)
+	command.SetOut(console.output)
+	command.SetErr(console.errorOutput)
 
 	err := command.Execute()
 	if err != nil {
+		console.Error(err)
 		return 1
 	}
 

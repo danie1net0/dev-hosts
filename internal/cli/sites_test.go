@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -92,6 +93,35 @@ func TestSitesLinkCommand(test *testing.T) {
 		if webServer.reloadCalls != 1 {
 			test.Errorf("reload calls = %d, want 1", webServer.reloadCalls)
 		}
+
+		if want := "Linking site...\nLinked http://my-project.test -> " + directory + "\n"; result.output != want {
+			test.Errorf("output = %q, want %q", result.output, want)
+		}
+	})
+
+	test.Run("shows public directory as served path", func(test *testing.T) {
+		dependencies := linkDependencies(test, &fakeWebServer{})
+		directory := projectDirectory(test, "shop")
+
+		err := os.MkdirAll(filepath.Join(directory, "public"), 0o755)
+		if err != nil {
+			test.Fatal(err)
+		}
+
+		err = os.WriteFile(filepath.Join(directory, "public", "index.php"), []byte("<?php"), 0o644)
+		if err != nil {
+			test.Fatal(err)
+		}
+
+		result := executeCommand(dependencies, "sites", "link")
+
+		if result.err != nil {
+			test.Fatalf("error = %v, want nil", result.err)
+		}
+
+		if want := "Linked http://shop.test -> " + filepath.Join(directory, "public") + "\n"; !strings.HasSuffix(result.output, want) {
+			test.Errorf("output = %q, want suffix %q", result.output, want)
+		}
 	})
 
 	test.Run("links current directory with given name", func(test *testing.T) {
@@ -111,6 +141,10 @@ func TestSitesLinkCommand(test *testing.T) {
 
 		if _, err := os.Stat(filepath.Join(dependencies.paths.sitesDirectory, "my-project.caddyfile")); !os.IsNotExist(err) {
 			test.Errorf("directory name caddyfile exists, want only given name: %v", err)
+		}
+
+		if want := "Linked http://shop.test -> "; !strings.Contains(result.output, want) {
+			test.Errorf("output = %q, want %q", result.output, want)
 		}
 	})
 
@@ -132,6 +166,25 @@ func TestSitesLinkCommand(test *testing.T) {
 
 		if webServer.reloadCalls != 0 {
 			test.Errorf("reload calls = %d, want 0", webServer.reloadCalls)
+		}
+
+		if result.output != "" {
+			test.Errorf("output = %q, want empty", result.output)
+		}
+	})
+
+	test.Run("does not report success when reload fails", func(test *testing.T) {
+		dependencies := linkDependencies(test, &fakeWebServer{reloadError: errors.New("exit status 1")})
+		projectDirectory(test, "shop")
+
+		result := executeCommand(dependencies, "sites", "link")
+
+		if wantErrorMessage := "reload web server: exit status 1"; errorMessage(result.err) != wantErrorMessage {
+			test.Errorf("error = %q, want %q", errorMessage(result.err), wantErrorMessage)
+		}
+
+		if strings.Contains(result.output, "Linked") {
+			test.Errorf("output = %q, want no success message", result.output)
 		}
 	})
 

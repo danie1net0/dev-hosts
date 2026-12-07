@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"path/filepath"
 	"reflect"
@@ -41,6 +42,13 @@ func TestRootCommand(test *testing.T) {
 	})
 }
 
+func bufferedConsole() (*console, *bytes.Buffer, *bytes.Buffer) {
+	output := &bytes.Buffer{}
+	errorOutput := &bytes.Buffer{}
+
+	return newConsole(output, errorOutput), output, errorOutput
+}
+
 func TestRun(test *testing.T) {
 	test.Run("returns zero and uses given dependencies when command succeeds", func(test *testing.T) {
 		webServer := &fakeWebServer{}
@@ -48,10 +56,20 @@ func TestRun(test *testing.T) {
 		operatingSystem := system.NewOperatingSystem(system.Darwin)
 		services := setup.Services{WebServer: webServer, DNSMasq: dnsMasq}
 
-		exitCode := run(dependenciesWith(operatingSystem, services), []string{"install"})
+		console, output, errorOutput := bufferedConsole()
+
+		exitCode := run(dependenciesWith(operatingSystem, services), []string{"install"}, console)
 
 		if exitCode != 0 {
 			test.Errorf("exit code = %d, want 0", exitCode)
+		}
+
+		if !strings.HasPrefix(output.String(), "Detecting operating system...\n") {
+			test.Errorf("output = %q, want command output in console output", output.String())
+		}
+
+		if errorOutput.Len() != 0 {
+			test.Errorf("error output = %q, want empty", errorOutput.String())
 		}
 
 		if webServer.installCalls != 1 {
@@ -73,18 +91,55 @@ func TestRun(test *testing.T) {
 			return nil, errors.New("windows is not supported yet")
 		}
 
-		exitCode := run(dependencies, []string{"install"})
+		console, _, errorOutput := bufferedConsole()
+
+		exitCode := run(dependencies, []string{"install"}, console)
 
 		if exitCode != 1 {
 			test.Errorf("exit code = %d, want 1", exitCode)
 		}
+
+		if want := "Error: windows is not supported yet\n"; errorOutput.String() != want {
+			test.Errorf("error output = %q, want %q", errorOutput.String(), want)
+		}
 	})
 
-	test.Run("returns one for unknown command", func(test *testing.T) {
-		exitCode := run(unusedDependencies(test), []string{"publish"})
+	test.Run("prints error once without usage when install fails", func(test *testing.T) {
+		services := setup.Services{WebServer: &fakeWebServer{installError: errors.New("download failed")}, DNSMasq: &fakeDNSMasq{}}
+		console, _, errorOutput := bufferedConsole()
+
+		run(dependenciesWith(debianOperatingSystem(), services), []string{"install"}, console)
+
+		if want := "Error: install frankenphp: download failed\n"; errorOutput.String() != want {
+			test.Errorf("error output = %q, want %q", errorOutput.String(), want)
+		}
+	})
+
+	test.Run("returns one and prints error for unknown command", func(test *testing.T) {
+		console, output, errorOutput := bufferedConsole()
+
+		exitCode := run(unusedDependencies(test), []string{"publish"}, console)
 
 		if exitCode != 1 {
 			test.Errorf("exit code = %d, want 1", exitCode)
+		}
+
+		if want := "Error: unknown command \"publish\" for \"devhosts\"\n"; errorOutput.String() != want {
+			test.Errorf("error output = %q, want %q", errorOutput.String(), want)
+		}
+
+		if output.Len() != 0 {
+			test.Errorf("output = %q, want empty", output.String())
+		}
+	})
+
+	test.Run("writes help to console output", func(test *testing.T) {
+		console, output, _ := bufferedConsole()
+
+		run(unusedDependencies(test), []string{"--help"}, console)
+
+		if !strings.Contains(output.String(), "devhosts publishes the apps") {
+			test.Errorf("output = %q, want root help", output.String())
 		}
 	})
 }

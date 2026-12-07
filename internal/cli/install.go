@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"fmt"
-
 	"github.com/spf13/cobra"
 	"gitlab.com/danie1net0/dev-hosts/internal/setup"
 )
@@ -22,9 +20,9 @@ password to change system DNS settings. Packages that are already
 installed are skipped, so it is safe to run install again.`,
 		Args: cobra.NoArgs,
 		RunE: func(command *cobra.Command, arguments []string) error {
-			output := command.OutOrStdout()
+			console := newConsole(command.OutOrStdout(), command.ErrOrStderr())
 
-			fmt.Fprintln(output, "Detecting operating system...")
+			console.Info("Detecting operating system...")
 
 			operatingSystem, err := dependencies.detect()
 			if err != nil {
@@ -36,7 +34,7 @@ installed are skipped, so it is safe to run install again.`,
 				return err
 			}
 
-			return setup.NewInstall(&textReporter{output: output}, services).Execute()
+			return setup.NewInstall(console, services).Execute()
 		},
 	}
 }
