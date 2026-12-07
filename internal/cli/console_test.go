@@ -1,49 +1,29 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
-func TestConsole(test *testing.T) {
-	testCases := []struct {
-		name            string
-		write           func(console *console)
-		wantOutput      string
-		wantErrorOutput string
-	}{
-		{
-			name:       "writes info message",
-			write:      func(console *console) { console.Info("Detecting operating system...") },
-			wantOutput: "Detecting operating system...\n",
-		},
-		{
-			name:       "writes success message",
-			write:      func(console *console) { console.Success("Linked http://shop.test -> /projects/shop") },
-			wantOutput: "Linked http://shop.test -> /projects/shop\n",
-		},
-		{
-			name:       "writes started step",
-			write:      func(console *console) { console.StepStarted("Installing FrankenPHP") },
-			wantOutput: "Installing FrankenPHP...\n",
-		},
-		{
-			name:       "writes finished step",
-			write:      func(console *console) { console.StepFinished("Installing FrankenPHP") },
-			wantOutput: "Installing FrankenPHP: done\n",
-		},
-		{
-			name:            "writes error to error output only",
-			write:           func(console *console) { console.Error(errors.New("install frankenphp: download failed")) },
-			wantErrorOutput: "Error: install frankenphp: download failed\n",
-		},
-	}
+type consoleTestCase struct {
+	name            string
+	write           func(console *console)
+	wantOutput      string
+	wantErrorOutput string
+}
+
+func runConsoleTestCases(test *testing.T, testCases []consoleTestCase, newTestConsole func(output *bytes.Buffer, errorOutput *bytes.Buffer) *console) {
+	test.Helper()
 
 	for _, testCase := range testCases {
 		test.Run(testCase.name, func(test *testing.T) {
-			console, output, errorOutput := bufferedConsole()
+			output := &bytes.Buffer{}
+			errorOutput := &bytes.Buffer{}
 
-			testCase.write(console)
+			testCase.write(newTestConsole(output, errorOutput))
 
 			if output.String() != testCase.wantOutput {
 				test.Errorf("output = %q, want %q", output.String(), testCase.wantOutput)
@@ -54,4 +34,188 @@ func TestConsole(test *testing.T) {
 			}
 		})
 	}
+}
+
+func TestConsole(test *testing.T) {
+	test.Run("writes plain text when writers do not support color", func(test *testing.T) {
+		runConsoleTestCases(test, []consoleTestCase{
+			{
+				name:       "info message",
+				write:      func(console *console) { console.Info("Detecting operating system...") },
+				wantOutput: "Detecting operating system...\n",
+			},
+			{
+				name:       "success message",
+				write:      func(console *console) { console.Success("Linked http://shop.test -> /projects/shop") },
+				wantOutput: "Linked http://shop.test -> /projects/shop\n",
+			},
+			{
+				name:       "started step",
+				write:      func(console *console) { console.StepStarted("Installing FrankenPHP") },
+				wantOutput: "Installing FrankenPHP...\n",
+			},
+			{
+				name:       "finished step",
+				write:      func(console *console) { console.StepFinished("Installing FrankenPHP") },
+				wantOutput: "Installing FrankenPHP: done\n",
+			},
+			{
+				name:            "error in error output only",
+				write:           func(console *console) { console.Error(errors.New("install frankenphp: download failed")) },
+				wantErrorOutput: "Error: install frankenphp: download failed\n",
+			},
+		}, func(output *bytes.Buffer, errorOutput *bytes.Buffer) *console {
+			return newConsole(output, errorOutput)
+		})
+	})
+
+	test.Run("writes styled text when writers support color", func(test *testing.T) {
+		runConsoleTestCases(test, []consoleTestCase{
+			{
+				name:       "dim info message",
+				write:      func(console *console) { console.Info("Detecting operating system...") },
+				wantOutput: "\033[2mDetecting operating system...\033[0m\n",
+			},
+			{
+				name:       "success message with green check",
+				write:      func(console *console) { console.Success("Linked http://shop.test -> /projects/shop") },
+				wantOutput: "\033[32m\033[1m✓\033[0m Linked http://shop.test -> /projects/shop\n",
+			},
+			{
+				name:       "started step with cyan arrow",
+				write:      func(console *console) { console.StepStarted("Installing FrankenPHP") },
+				wantOutput: "\033[36m→\033[0m Installing FrankenPHP...\n",
+			},
+			{
+				name:       "finished step with green check",
+				write:      func(console *console) { console.StepFinished("Installing FrankenPHP") },
+				wantOutput: "\033[32m✓\033[0m Installing FrankenPHP\n",
+			},
+			{
+				name:            "error with red prefix in error output only",
+				write:           func(console *console) { console.Error(errors.New("install frankenphp: download failed")) },
+				wantErrorOutput: "\033[31m\033[1mError:\033[0m install frankenphp: download failed\n",
+			},
+		}, func(output *bytes.Buffer, errorOutput *bytes.Buffer) *console {
+			return &console{output: output, errorOutput: errorOutput, colorOutput: true, colorErrorOutput: true}
+		})
+	})
+
+	test.Run("styles each writer independently", func(test *testing.T) {
+		runConsoleTestCases(test, []consoleTestCase{
+			{
+				name: "plain output with styled error output",
+				write: func(console *console) {
+					console.Info("Linking site...")
+					console.Error(errors.New("reload web server: exit status 1"))
+				},
+				wantOutput:      "Linking site...\n",
+				wantErrorOutput: "\033[31m\033[1mError:\033[0m reload web server: exit status 1\n",
+			},
+		}, func(output *bytes.Buffer, errorOutput *bytes.Buffer) *console {
+			return &console{output: output, errorOutput: errorOutput, colorOutput: false, colorErrorOutput: true}
+		})
+	})
+}
+
+func openCharacterDevice(test *testing.T) *os.File {
+	test.Helper()
+
+	file, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		test.Fatal(err)
+	}
+
+	test.Cleanup(func() {
+		file.Close()
+	})
+
+	return file
+}
+
+func TestSupportsColor(test *testing.T) {
+	test.Run("supports color on character device", func(test *testing.T) {
+		test.Setenv("NO_COLOR", "")
+		test.Setenv("TERM", "xterm-256color")
+
+		if !supportsColor(openCharacterDevice(test)) {
+			test.Error("supports color = false, want true")
+		}
+	})
+
+	test.Run("does not support color when NO_COLOR is set", func(test *testing.T) {
+		test.Setenv("NO_COLOR", "1")
+		test.Setenv("TERM", "xterm-256color")
+
+		if supportsColor(openCharacterDevice(test)) {
+			test.Error("supports color = true, want false")
+		}
+	})
+
+	test.Run("does not support color on dumb terminal", func(test *testing.T) {
+		test.Setenv("NO_COLOR", "")
+		test.Setenv("TERM", "dumb")
+
+		if supportsColor(openCharacterDevice(test)) {
+			test.Error("supports color = true, want false")
+		}
+	})
+
+	test.Run("does not support color on pipe", func(test *testing.T) {
+		test.Setenv("NO_COLOR", "")
+		test.Setenv("TERM", "xterm-256color")
+
+		reader, writer, err := os.Pipe()
+		if err != nil {
+			test.Fatal(err)
+		}
+
+		test.Cleanup(func() {
+			reader.Close()
+			writer.Close()
+		})
+
+		if supportsColor(writer) {
+			test.Error("supports color = true, want false")
+		}
+	})
+
+	test.Run("does not support color on regular file", func(test *testing.T) {
+		test.Setenv("NO_COLOR", "")
+		test.Setenv("TERM", "xterm-256color")
+
+		file, err := os.Create(filepath.Join(test.TempDir(), "output.log"))
+		if err != nil {
+			test.Fatal(err)
+		}
+
+		test.Cleanup(func() {
+			file.Close()
+		})
+
+		if supportsColor(file) {
+			test.Error("supports color = true, want false")
+		}
+	})
+
+	test.Run("does not support color on closed file", func(test *testing.T) {
+		test.Setenv("NO_COLOR", "")
+		test.Setenv("TERM", "xterm-256color")
+
+		file := openCharacterDevice(test)
+		file.Close()
+
+		if supportsColor(file) {
+			test.Error("supports color = true, want false")
+		}
+	})
+
+	test.Run("does not support color on buffer", func(test *testing.T) {
+		test.Setenv("NO_COLOR", "")
+		test.Setenv("TERM", "xterm-256color")
+
+		if supportsColor(&bytes.Buffer{}) {
+			test.Error("supports color = true, want false")
+		}
+	})
 }
