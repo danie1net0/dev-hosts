@@ -5,21 +5,25 @@ import (
 	"os"
 )
 
-func (registry *Registry) Unlink(name string, webServer WebServer) error {
+func (registry *Registry) Unlink(name string, webServer WebServer) (*Site, error) {
 	normalizedName, err := normalizeName(name)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	linkedSite, err := registry.find(normalizedName)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	err = os.Remove(linkedSite.caddyfileData.FilePath)
 	if err != nil {
-		return fmt.Errorf("unlink site %s: %w", linkedSite.name, err)
+		return nil, fmt.Errorf("unlink site %s: %w", linkedSite.name, err)
 	}
 
-	return webServer.Reload()
+	if err := webServer.Reload(); err != nil {
+		return nil, err
+	}
+
+	return linkedSite, nil
 }

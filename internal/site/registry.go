@@ -44,5 +44,5 @@ func (registry *Registry) find(name string) (*Site, error) {
 		return nil, err
 	}
 
-	return linkedSite, err
+	return linkedSite, nil
 }

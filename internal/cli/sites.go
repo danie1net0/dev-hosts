@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"path/filepath"
+
 	"github.com/spf13/cobra"
 )
 
@@ -22,7 +24,16 @@ list the linked sites and remove the ones you no longer need.`,
 	command.AddCommand(
 		newSitesListCommand(dependencies),
 		newSitesLinkCommand(dependencies),
+		newSitesUnlinkCommand(dependencies),
 	)
 
 	return command
+}
+
+func siteName(arguments []string, currentDirectory string) string {
+	if len(arguments) > 0 {
+		return arguments[0]
+	}
+
+	return filepath.Base(currentDirectory)
 }

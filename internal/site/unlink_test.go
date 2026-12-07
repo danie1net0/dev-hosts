@@ -38,9 +38,13 @@ func TestRegistryUnlink(test *testing.T) {
 		writeFile(test, blogPath, "http://blog.test {\n\troot * \"/projects/blog\"\n\tphp_server\n}\n")
 		webServer := &fakeWebServer{}
 
-		err := NewRegistry(sitesDirectory).Unlink("shop", webServer)
+		unlinkedSite, err := NewRegistry(sitesDirectory).Unlink("shop", webServer)
 		if err != nil {
 			test.Fatalf("unexpected error: %v", err)
+		}
+
+		if unlinkedSite.Name() != "shop" || unlinkedSite.URL() != "http://shop.test" || unlinkedSite.Path() != "/projects/shop" {
+			test.Errorf("unlinked site = %s %s %s, want shop http://shop.test /projects/shop", unlinkedSite.Name(), unlinkedSite.URL(), unlinkedSite.Path())
 		}
 
 		assertFileMissing(test, shopPath)
@@ -60,7 +64,7 @@ func TestRegistryUnlink(test *testing.T) {
 			assertFileMissing(test, shopPath)
 		}
 
-		err := NewRegistry(sitesDirectory).Unlink("shop", webServer)
+		_, err := NewRegistry(sitesDirectory).Unlink("shop", webServer)
 		if err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
@@ -80,7 +84,7 @@ func TestRegistryUnlink(test *testing.T) {
 			test.Fatalf("unexpected error: %v", err)
 		}
 
-		err = NewRegistry(sitesDirectory).Unlink("Açaí Shop", &fakeWebServer{})
+		_, err = NewRegistry(sitesDirectory).Unlink("Açaí Shop", &fakeWebServer{})
 		if err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
@@ -93,7 +97,7 @@ func TestRegistryUnlink(test *testing.T) {
 		shopPath := filepath.Join(sitesDirectory, "shop.caddyfile")
 		writeFile(test, shopPath, shopCaddyfile)
 
-		err := NewRegistry(sitesDirectory).Unlink("SHOP", &fakeWebServer{})
+		_, err := NewRegistry(sitesDirectory).Unlink("SHOP", &fakeWebServer{})
 		if err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
@@ -108,7 +112,7 @@ func TestRegistryUnlink(test *testing.T) {
 		writeFile(test, outsidePath, shopCaddyfile)
 		webServer := &fakeWebServer{}
 
-		err := NewRegistry(sitesDirectory).Unlink("../outside", webServer)
+		_, err := NewRegistry(sitesDirectory).Unlink("../outside", webServer)
 
 		if wantErrorMessage := "site outside is not linked"; errorMessage(err) != wantErrorMessage {
 			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
@@ -127,7 +131,11 @@ func TestRegistryUnlink(test *testing.T) {
 		writeFile(test, shopPath, shopCaddyfile)
 		reloadError := errors.New("reload frankenphp: exit status 1")
 
-		err := NewRegistry(sitesDirectory).Unlink("shop", &fakeWebServer{reloadError: reloadError})
+		unlinkedSite, err := NewRegistry(sitesDirectory).Unlink("shop", &fakeWebServer{reloadError: reloadError})
+
+		if unlinkedSite != nil {
+			test.Errorf("unlinked site = %+v, want nil", unlinkedSite)
+		}
 
 		if err != reloadError {
 			test.Errorf("error = %v, want %v", err, reloadError)
@@ -152,7 +160,7 @@ func TestRegistryUnlink(test *testing.T) {
 
 		webServer := &fakeWebServer{}
 
-		err = NewRegistry(sitesDirectory).Unlink("Shop", webServer)
+		_, err = NewRegistry(sitesDirectory).Unlink("Shop", webServer)
 
 		if !errors.Is(err, fs.ErrPermission) {
 			test.Errorf("error = %v, want %v", err, fs.ErrPermission)
@@ -225,7 +233,11 @@ func TestRegistryUnlink(test *testing.T) {
 
 			webServer := &fakeWebServer{}
 
-			err := NewRegistry(sitesDirectory).Unlink(errorCase.siteName, webServer)
+			unlinkedSite, err := NewRegistry(sitesDirectory).Unlink(errorCase.siteName, webServer)
+
+			if unlinkedSite != nil {
+				test.Errorf("unlinked site = %+v, want nil", unlinkedSite)
+			}
 
 			if errorMessage(err) != errorCase.wantErrorMessage {
 				test.Errorf("error = %q, want %q", errorMessage(err), errorCase.wantErrorMessage)

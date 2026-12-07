@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"github.com/spf13/cobra"
 	"gitlab.com/danie1net0/dev-hosts/internal/site"
@@ -36,9 +35,7 @@ Linking a name that already points to another directory fails.`,
 				return fmt.Errorf("unable to identify the current directory: %w", err)
 			}
 
-			if len(arguments) == 0 {
-				arguments = append(arguments, filepath.Base(currentDirectory))
-			}
+			name := siteName(arguments, currentDirectory)
 
 			operatingSystem, err := dependencies.detect()
 			if err != nil {
@@ -50,7 +47,7 @@ Linking a name that already points to another directory fails.`,
 				return err
 			}
 
-			targetSite, err := site.NewSite(arguments[0], currentDirectory, dependencies.paths.sitesDirectory, site.HTTP, services.WebServer)
+			targetSite, err := site.NewSite(name, currentDirectory, dependencies.paths.sitesDirectory, site.HTTP, services.WebServer)
 			if err != nil {
 				return err
 			}
