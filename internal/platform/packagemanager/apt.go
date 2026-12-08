@@ -2,8 +2,6 @@ package packagemanager
 
 import (
 	"fmt"
-	"io"
-	"net/http"
 	"path/filepath"
 	"strings"
 
@@ -11,7 +9,18 @@ import (
 	"gitlab.com/danie1net0/dev-hosts/internal/platform/configfile"
 )
 
-type Apt struct{}
+const (
+	keyringDirectory = "/etc/apt/keyrings"
+	sourcesDirectory = "/etc/apt/sources.list.d"
+)
+
+type Downloader interface {
+	Download(url string) ([]byte, error)
+}
+
+type Apt struct {
+	downloader Downloader
+}
 
 type Repository struct {
 	Name      string
@@ -21,13 +30,10 @@ type Repository struct {
 	Component string
 }
 
-const (
-	keyringDirectory = "/etc/apt/keyrings"
-	sourcesDirectory = "/etc/apt/sources.list.d"
-)
-
-func NewApt() *Apt {
-	return &Apt{}
+func NewApt(downloader Downloader) *Apt {
+	return &Apt{
+		downloader: downloader,
+	}
 }
 
 func (*Apt) Name() string {
@@ -49,20 +55,10 @@ func (*Apt) IsInstalled(packageName string) bool {
 	return len(fields) == 3 && fields[2] == "installed"
 }
 
-func (*Apt) AddRepository(repository Repository) error {
-	response, err := http.Get(repository.KeyURL)
+func (apt *Apt) AddRepository(repository Repository) error {
+	repositoryKey, err := apt.downloader.Download(repository.KeyURL)
 	if err != nil {
-		return fmt.Errorf("download repository key: %w", err)
-	}
-	defer response.Body.Close()
-
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("download repository key with status %d", response.StatusCode)
-	}
-
-	repositoryKey, err := io.ReadAll(response.Body)
-	if err != nil {
-		return fmt.Errorf("read repository key: %w", err)
+		return err
 	}
 
 	err = command.InstallDirectory(keyringDirectory, "0755")

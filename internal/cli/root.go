@@ -4,14 +4,18 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/spf13/cobra"
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/download"
 	"gitlab.com/danie1net0/dev-hosts/internal/platform/packagemanager"
 	"gitlab.com/danie1net0/dev-hosts/internal/platform/system"
 	"gitlab.com/danie1net0/dev-hosts/internal/setup"
 	"gitlab.com/danie1net0/dev-hosts/internal/tool/dnsmasq"
 	"gitlab.com/danie1net0/dev-hosts/internal/tool/frankenphp"
 )
+
+const timeoutDownload = 30 * time.Second
 
 type globalPaths struct {
 	sitesDirectory string
@@ -113,7 +117,7 @@ func buildDarwinServices(paths globalPaths) (setup.Services, error) {
 }
 
 func buildDebianServices(paths globalPaths) (setup.Services, error) {
-	apt := packagemanager.NewApt()
+	apt := packagemanager.NewApt(download.NewClient(timeoutDownload))
 	systemd := system.NewSystemd()
 
 	return setup.Services{

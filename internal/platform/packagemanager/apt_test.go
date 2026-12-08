@@ -2,13 +2,9 @@ package packagemanager
 
 import (
 	"errors"
-	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
 	"gitlab.com/danie1net0/dev-hosts/internal/platform/command/commandtest"
@@ -23,7 +19,7 @@ func errorMessage(err error) string {
 }
 
 func TestAptName(test *testing.T) {
-	if got := NewApt().Name(); got != "apt" {
+	if got := NewApt(nil).Name(); got != "apt" {
 		test.Errorf("Name() = %q, want %q", got, "apt")
 	}
 }
@@ -33,7 +29,7 @@ func TestAptInstall(test *testing.T) {
 		commandtest.InstallPassthroughSudo(test)
 		logPath := commandtest.InstallFakeCommand(test, "apt-get", 0)
 
-		err := NewApt().Install("caddy", "mkcert")
+		err := NewApt(nil).Install("caddy", "mkcert")
 		if err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
@@ -48,7 +44,7 @@ func TestAptInstall(test *testing.T) {
 		commandtest.InstallFakeCommand(test, "apt-get", 100)
 
 		var exitError *exec.ExitError
-		if err := NewApt().Install("caddy"); !errors.As(err, &exitError) || exitError.ExitCode() != 100 {
+		if err := NewApt(nil).Install("caddy"); !errors.As(err, &exitError) || exitError.ExitCode() != 100 {
 			test.Errorf("error = %v, want exit status 100", err)
 		}
 	})
@@ -75,7 +71,7 @@ func TestAptIsInstalled(test *testing.T) {
 		test.Run(testCase.name, func(test *testing.T) {
 			logPath := commandtest.InstallFakeCommandWithOutput(test, "dpkg-query", testCase.output, testCase.exitCode)
 
-			if got := NewApt().IsInstalled("caddy"); got != testCase.want {
+			if got := NewApt(nil).IsInstalled("caddy"); got != testCase.want {
 				test.Errorf("IsInstalled() = %v, want %v", got, testCase.want)
 			}
 
@@ -88,7 +84,7 @@ func TestAptIsInstalled(test *testing.T) {
 	test.Run("returns false when dpkg-query is missing", func(test *testing.T) {
 		test.Setenv("PATH", test.TempDir())
 
-		if NewApt().IsInstalled("caddy") {
+		if NewApt(nil).IsInstalled("caddy") {
 			test.Error("IsInstalled() = true, want false")
 		}
 	})
@@ -108,30 +104,24 @@ type addRepositoryFakes struct {
 	aptGetLogPath    string
 }
 
-func newKeyServer(test *testing.T, handler http.HandlerFunc) *httptest.Server {
-	test.Helper()
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("/repository.key", handler)
-
-	server := httptest.NewServer(mux)
-	test.Cleanup(server.Close)
-
-	return server
+type fakeDownloader struct {
+	body []byte
+	err  error
+	urls []string
 }
 
-func serveRepositoryKey(writer http.ResponseWriter, _ *http.Request) {
-	fmt.Fprint(writer, repositoryKey)
+func (downloader *fakeDownloader) Download(url string) ([]byte, error) {
+	downloader.urls = append(downloader.urls, url)
+
+	return downloader.body, downloader.err
 }
 
-func repositoryFor(server *httptest.Server) Repository {
-	return Repository{
-		Name:      "static-php86",
-		KeyURL:    server.URL + "/repository.key",
-		URL:       "https://pkg.example.com/debian",
-		Suite:     "php-zts",
-		Component: "main",
-	}
+var repository = Repository{
+	Name:      "static-php86",
+	KeyURL:    "https://pkg.example.com/repository.key",
+	URL:       "https://pkg.example.com/debian",
+	Suite:     "php-zts",
+	Component: "main",
 }
 
 func installAddRepositoryFakes(test *testing.T, installExitCode int, failingTeePath string, aptGetExitCode int) addRepositoryFakes {
@@ -153,11 +143,15 @@ func TestAptAddRepository(test *testing.T) {
 
 	test.Run("downloads key, writes source and updates package list as root", func(test *testing.T) {
 		fakes := installAddRepositoryFakes(test, 0, "", 0)
-		server := newKeyServer(test, serveRepositoryKey)
+		downloader := &fakeDownloader{body: []byte(repositoryKey)}
 
-		err := NewApt().AddRepository(repositoryFor(server))
+		err := NewApt(downloader).AddRepository(repository)
 		if err != nil {
 			test.Fatalf("unexpected error: %v", err)
+		}
+
+		if got, want := downloader.urls, []string{repository.KeyURL}; !reflect.DeepEqual(got, want) {
+			test.Errorf("downloaded urls = %v, want %v", got, want)
 		}
 
 		if got, want := commandtest.ReadCalls(test, fakes.installLogPath), []string{"-d -m 0755 /etc/apt/keyrings"}; !reflect.DeepEqual(got, want) {
@@ -181,57 +175,19 @@ func TestAptAddRepository(test *testing.T) {
 		}
 	})
 
-	downloadTestCases := []struct {
-		name             string
-		handler          http.HandlerFunc
-		wantErrorMessage string
-	}{
-		{
-			name: "returns status error without changing system when key is not found",
-			handler: func(writer http.ResponseWriter, _ *http.Request) {
-				writer.WriteHeader(http.StatusNotFound)
-			},
-			wantErrorMessage: "download repository key with status 404",
-		},
-		{
-			name: "returns read error without changing system when download is interrupted",
-			handler: func(writer http.ResponseWriter, _ *http.Request) {
-				writer.Header().Set("Content-Length", "1000")
-				fmt.Fprint(writer, repositoryKey)
-			},
-			wantErrorMessage: "read repository key: unexpected EOF",
-		},
-	}
-
-	for _, testCase := range downloadTestCases {
-		test.Run(testCase.name, func(test *testing.T) {
-			fakes := installAddRepositoryFakes(test, 0, "", 0)
-			server := newKeyServer(test, testCase.handler)
-
-			err := NewApt().AddRepository(repositoryFor(server))
-
-			if errorMessage(err) != testCase.wantErrorMessage {
-				test.Errorf("error = %q, want %q", errorMessage(err), testCase.wantErrorMessage)
-			}
-
-			commandtest.AssertNoCalls(test, fakes.installLogPath)
-			commandtest.AssertNoCalls(test, fakes.teeLogPath)
-			commandtest.AssertNoCalls(test, fakes.aptGetLogPath)
-		})
-	}
-
-	test.Run("returns request error without changing system when server is unreachable", func(test *testing.T) {
+	test.Run("returns download error unchanged without changing system", func(test *testing.T) {
 		fakes := installAddRepositoryFakes(test, 0, "", 0)
-		server := httptest.NewServer(http.NotFoundHandler())
-		server.Close()
+		downloadError := errors.New("download from https://pkg.example.com/repository.key with status 404 Not Found")
 
-		err := NewApt().AddRepository(repositoryFor(server))
+		err := NewApt(&fakeDownloader{err: downloadError}).AddRepository(repository)
 
-		if !strings.HasPrefix(errorMessage(err), "download repository key: ") {
-			test.Errorf("error = %q, want download repository key error", errorMessage(err))
+		if err != downloadError {
+			test.Errorf("error = %v, want unchanged %v", err, downloadError)
 		}
 
 		commandtest.AssertNoCalls(test, fakes.installLogPath)
+		commandtest.AssertNoCalls(test, fakes.teeLogPath)
+		commandtest.AssertNoCalls(test, fakes.aptGetLogPath)
 	})
 
 	stepTestCases := []struct {
@@ -272,9 +228,8 @@ func TestAptAddRepository(test *testing.T) {
 	for _, testCase := range stepTestCases {
 		test.Run(testCase.name, func(test *testing.T) {
 			fakes := installAddRepositoryFakes(test, testCase.installExitCode, testCase.failingTeePath, testCase.aptGetExitCode)
-			server := newKeyServer(test, serveRepositoryKey)
 
-			err := NewApt().AddRepository(repositoryFor(server))
+			err := NewApt(&fakeDownloader{body: []byte(repositoryKey)}).AddRepository(repository)
 
 			if errorMessage(err) != testCase.wantErrorMessage {
 				test.Errorf("error = %q, want %q", errorMessage(err), testCase.wantErrorMessage)
