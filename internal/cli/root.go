@@ -11,6 +11,7 @@ import (
 	"gitlab.com/danie1net0/dev-hosts/internal/platform/packagemanager"
 	"gitlab.com/danie1net0/dev-hosts/internal/platform/system"
 	"gitlab.com/danie1net0/dev-hosts/internal/setup"
+	"gitlab.com/danie1net0/dev-hosts/internal/tool/composer"
 	"gitlab.com/danie1net0/dev-hosts/internal/tool/dnsmasq"
 	"gitlab.com/danie1net0/dev-hosts/internal/tool/frankenphp"
 )
@@ -19,6 +20,7 @@ const timeoutDownload = 30 * time.Second
 
 type globalPaths struct {
 	sitesDirectory string
+	homeDirectory  string
 }
 
 type commandDependencies struct {
@@ -58,7 +60,7 @@ func Execute() {
 		os.Exit(1)
 	}
 
-	dependencies := buildDependencies(paths)
+	dependencies := buildDependencies(paths, download.NewClient(timeoutDownload))
 
 	os.Exit(run(dependencies, os.Args[1:], console))
 }
@@ -79,16 +81,16 @@ func run(dependencies commandDependencies, arguments []string, console *console)
 	return 0
 }
 
-func buildDependencies(paths globalPaths) commandDependencies {
+func buildDependencies(paths globalPaths, client *download.Client) commandDependencies {
 	return commandDependencies{
 		detect: system.Detect,
 		newServices: func(operatingSystem *system.OperatingSystem) (setup.Services, error) {
 			if operatingSystem.Family == system.Darwin {
-				return buildDarwinServices(paths)
+				return buildDarwinServices(paths, client)
 			}
 
 			if operatingSystem.Family == system.Debian {
-				return buildDebianServices(paths)
+				return buildDebianServices(paths, client)
 			}
 
 			return setup.Services{}, fmt.Errorf("services are not supported on %s", operatingSystem.Family)
@@ -97,7 +99,7 @@ func buildDependencies(paths globalPaths) commandDependencies {
 	}
 }
 
-func buildDarwinServices(paths globalPaths) (setup.Services, error) {
+func buildDarwinServices(paths globalPaths, client *download.Client) (setup.Services, error) {
 	brew := packagemanager.NewBrew()
 
 	dnsmasqDarwin, err := dnsmasq.NewDarwin(brew)
@@ -113,16 +115,18 @@ func buildDarwinServices(paths globalPaths) (setup.Services, error) {
 	return setup.Services{
 		WebServer: frankenphpDarwin,
 		DNSMasq:   dnsmasqDarwin,
+		Composer:  composer.NewComposer(paths.homeDirectory, client),
 	}, nil
 }
 
-func buildDebianServices(paths globalPaths) (setup.Services, error) {
-	apt := packagemanager.NewApt(download.NewClient(timeoutDownload))
+func buildDebianServices(paths globalPaths, client *download.Client) (setup.Services, error) {
+	apt := packagemanager.NewApt(client)
 	systemd := system.NewSystemd()
 
 	return setup.Services{
 		WebServer: frankenphp.NewDebian(apt, systemd, paths.sitesDirectory),
 		DNSMasq:   dnsmasq.NewDebian(apt, systemd),
+		Composer:  composer.NewComposer(paths.homeDirectory, client),
 	}, nil
 }
 
@@ -134,5 +138,6 @@ func buildPaths() (globalPaths, error) {
 
 	return globalPaths{
 		sitesDirectory: filepath.Join(homeDirectory, ".config", "devhosts", "sites"),
+		homeDirectory:  homeDirectory,
 	}, nil
 }

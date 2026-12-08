@@ -22,7 +22,7 @@ func linkDependencies(test *testing.T, webServer *fakeWebServer) commandDependen
 		test.Fatal(err)
 	}
 
-	dependencies := dependenciesWith(debianOperatingSystem(), setup.Services{WebServer: webServer, DNSMasq: &fakeDNSMasq{}})
+	dependencies := dependenciesWith(debianOperatingSystem(), setup.Services{WebServer: webServer, DNSMasq: &fakeDNSMasq{}, Composer: &fakeComposer{}})
 	dependencies.paths = globalPaths{sitesDirectory: sitesDirectory}
 
 	return dependencies

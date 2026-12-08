@@ -14,9 +14,14 @@ type DNSMasq interface {
 	Configure() error
 }
 
+type Composer interface {
+	Install() error
+}
+
 type Services struct {
 	WebServer WebServer
 	DNSMasq   DNSMasq
+	Composer  Composer
 }
 
 type Install struct {
@@ -43,6 +48,11 @@ func (install *Install) Execute() error {
 			description:      "Installing FrankenPHP",
 			errorDescription: "install frankenphp",
 			run:              install.services.WebServer.Install,
+		},
+		{
+			description:      "Installing Composer",
+			errorDescription: "install composer",
+			run:              install.services.Composer.Install,
 		},
 		{
 			description:      "Setting up DNSMasq",

@@ -15,6 +15,9 @@ const detectingOutput = "Detecting operating system...\n"
 const frankenPHPOutput = "Installing FrankenPHP...\n" +
 	"Installing FrankenPHP: done\n"
 
+const composerOutput = "Installing Composer...\n" +
+	"Installing Composer: done\n"
+
 const dnsMasqOutput = "Setting up DNSMasq...\n" +
 	"Setting up DNSMasq: done\n"
 
@@ -65,6 +68,17 @@ func (dnsMasq *fakeDNSMasq) Configure() error {
 	return dnsMasq.configureError
 }
 
+type fakeComposer struct {
+	installError error
+	calls        int
+}
+
+func (composer *fakeComposer) Install() error {
+	composer.calls++
+
+	return composer.installError
+}
+
 func executeCommand(dependencies commandDependencies, arguments ...string) commandResult {
 	var output bytes.Buffer
 	var errorOutput bytes.Buffer
@@ -87,6 +101,7 @@ func fakeServices() setup.Services {
 	return setup.Services{
 		WebServer: &fakeWebServer{},
 		DNSMasq:   &fakeDNSMasq{},
+		Composer:  &fakeComposer{},
 	}
 }
 
@@ -130,15 +145,18 @@ func errorMessage(err error) string {
 
 func TestInstallCommand(test *testing.T) {
 	installError := errors.New("download failed")
+	composerError := errors.New("checksum mismatch")
 	dnsMasqError := errors.New("restart failed")
 	configureError := errors.New("trust failed")
 
 	testCases := []struct {
 		name                        string
 		installError                error
+		composerError               error
 		dnsMasqError                error
 		configureError              error
 		wantWebServerInstallCalls   int
+		wantComposerCalls           int
 		wantDNSMasqCalls            int
 		wantWebServerConfigureCalls int
 		wantOutput                  string
@@ -147,9 +165,10 @@ func TestInstallCommand(test *testing.T) {
 		{
 			name:                        "runs every step",
 			wantWebServerInstallCalls:   1,
+			wantComposerCalls:           1,
 			wantDNSMasqCalls:            1,
 			wantWebServerConfigureCalls: 1,
-			wantOutput:                  detectingOutput + frankenPHPOutput + dnsMasqOutput + webServerSetupOutput,
+			wantOutput:                  detectingOutput + frankenPHPOutput + composerOutput + dnsMasqOutput + webServerSetupOutput,
 		},
 		{
 			name:                      "returns frankenphp install error with context without running next steps",
@@ -159,20 +178,30 @@ func TestInstallCommand(test *testing.T) {
 			wantErrorMessage:          "install frankenphp: download failed",
 		},
 		{
+			name:                      "returns composer error with context without setting up dnsmasq",
+			composerError:             composerError,
+			wantWebServerInstallCalls: 1,
+			wantComposerCalls:         1,
+			wantOutput:                detectingOutput + frankenPHPOutput + "Installing Composer...\n",
+			wantErrorMessage:          "install composer: checksum mismatch",
+		},
+		{
 			name:                      "returns dnsmasq error with context without setting up frankenphp",
 			dnsMasqError:              dnsMasqError,
 			wantWebServerInstallCalls: 1,
+			wantComposerCalls:         1,
 			wantDNSMasqCalls:          1,
-			wantOutput:                detectingOutput + frankenPHPOutput + "Setting up DNSMasq...\n",
+			wantOutput:                detectingOutput + frankenPHPOutput + composerOutput + "Setting up DNSMasq...\n",
 			wantErrorMessage:          "set up dnsmasq: restart failed",
 		},
 		{
 			name:                        "returns frankenphp setup error with context",
 			configureError:              configureError,
 			wantWebServerInstallCalls:   1,
+			wantComposerCalls:           1,
 			wantDNSMasqCalls:            1,
 			wantWebServerConfigureCalls: 1,
-			wantOutput:                  detectingOutput + frankenPHPOutput + dnsMasqOutput + "Setting up FrankenPHP and certificates...\n",
+			wantOutput:                  detectingOutput + frankenPHPOutput + composerOutput + dnsMasqOutput + "Setting up FrankenPHP and certificates...\n",
 			wantErrorMessage:            "set up frankenphp and certificates: trust failed",
 		},
 	}
@@ -180,8 +209,9 @@ func TestInstallCommand(test *testing.T) {
 	for _, testCase := range testCases {
 		test.Run(testCase.name, func(test *testing.T) {
 			webServer := &fakeWebServer{installError: testCase.installError, configureError: testCase.configureError}
+			composer := &fakeComposer{installError: testCase.composerError}
 			dnsMasq := &fakeDNSMasq{configureError: testCase.dnsMasqError}
-			services := setup.Services{WebServer: webServer, DNSMasq: dnsMasq}
+			services := setup.Services{WebServer: webServer, DNSMasq: dnsMasq, Composer: composer}
 
 			result := executeCommand(dependenciesWith(debianOperatingSystem(), services), "install")
 
@@ -195,6 +225,10 @@ func TestInstallCommand(test *testing.T) {
 
 			if webServer.installCalls != testCase.wantWebServerInstallCalls {
 				test.Errorf("web server Install calls = %d, want %d", webServer.installCalls, testCase.wantWebServerInstallCalls)
+			}
+
+			if composer.calls != testCase.wantComposerCalls {
+				test.Errorf("composer Install calls = %d, want %d", composer.calls, testCase.wantComposerCalls)
 			}
 
 			if dnsMasq.calls != testCase.wantDNSMasqCalls {
@@ -266,7 +300,7 @@ func TestInstallCommand(test *testing.T) {
 	})
 
 	test.Run("leaves error printing to caller", func(test *testing.T) {
-		services := setup.Services{WebServer: &fakeWebServer{installError: installError}, DNSMasq: &fakeDNSMasq{}}
+		services := setup.Services{WebServer: &fakeWebServer{installError: installError}, DNSMasq: &fakeDNSMasq{}, Composer: &fakeComposer{}}
 
 		result := executeCommand(dependenciesWith(debianOperatingSystem(), services), "install")
 
@@ -281,7 +315,7 @@ func TestInstallCommand(test *testing.T) {
 
 	test.Run("rejects extra arguments without installing", func(test *testing.T) {
 		webServer := &fakeWebServer{}
-		services := setup.Services{WebServer: webServer, DNSMasq: &fakeDNSMasq{}}
+		services := setup.Services{WebServer: webServer, DNSMasq: &fakeDNSMasq{}, Composer: &fakeComposer{}}
 
 		result := executeCommand(dependenciesWith(debianOperatingSystem(), services), "install", "foo")
 

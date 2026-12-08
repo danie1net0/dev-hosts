@@ -54,6 +54,17 @@ func (dnsMasq *fakeDNSMasq) Configure() error {
 	return dnsMasq.configureError
 }
 
+type fakeComposer struct {
+	installError error
+	calls        *[]string
+}
+
+func (composer *fakeComposer) Install() error {
+	*composer.calls = append(*composer.calls, "composer install")
+
+	return composer.installError
+}
+
 func errorMessage(err error) string {
 	if err == nil {
 		return ""
@@ -64,13 +75,18 @@ func errorMessage(err error) string {
 
 func TestInstallExecute(test *testing.T) {
 	installError := errors.New("download failed")
+	composerError := errors.New("checksum mismatch")
 	dnsMasqError := errors.New("restart failed")
 	configureError := errors.New("trust failed")
 	frankenPHPEvents := []string{
 		"started: Installing FrankenPHP",
 		"finished: Installing FrankenPHP",
 	}
-	dnsMasqEvents := append(slices.Clone(frankenPHPEvents),
+	composerEvents := append(slices.Clone(frankenPHPEvents),
+		"started: Installing Composer",
+		"finished: Installing Composer",
+	)
+	dnsMasqEvents := append(slices.Clone(composerEvents),
 		"started: Setting up DNSMasq",
 		"finished: Setting up DNSMasq",
 	)
@@ -82,6 +98,7 @@ func TestInstallExecute(test *testing.T) {
 	testCases := []struct {
 		name             string
 		installError     error
+		composerError    error
 		dnsMasqError     error
 		configureError   error
 		wantCalls        []string
@@ -90,8 +107,8 @@ func TestInstallExecute(test *testing.T) {
 		wantErrorMessage string
 	}{
 		{
-			name:       "installs frankenphp, sets up dnsmasq and then sets up frankenphp",
-			wantCalls:  []string{"web server install", "dnsmasq configure", "web server configure"},
+			name:       "installs frankenphp and composer, sets up dnsmasq and then sets up frankenphp",
+			wantCalls:  []string{"web server install", "composer install", "dnsmasq configure", "web server configure"},
 			wantEvents: allEvents,
 		},
 		{
@@ -103,17 +120,25 @@ func TestInstallExecute(test *testing.T) {
 			wantErrorMessage: "install frankenphp: download failed",
 		},
 		{
+			name:             "returns composer error with step context without setting up dnsmasq",
+			composerError:    composerError,
+			wantCalls:        []string{"web server install", "composer install"},
+			wantEvents:       append(slices.Clone(frankenPHPEvents), "started: Installing Composer"),
+			wantError:        composerError,
+			wantErrorMessage: "install composer: checksum mismatch",
+		},
+		{
 			name:             "returns dnsmasq error with step context without setting up frankenphp",
 			dnsMasqError:     dnsMasqError,
-			wantCalls:        []string{"web server install", "dnsmasq configure"},
-			wantEvents:       append(slices.Clone(frankenPHPEvents), "started: Setting up DNSMasq"),
+			wantCalls:        []string{"web server install", "composer install", "dnsmasq configure"},
+			wantEvents:       append(slices.Clone(composerEvents), "started: Setting up DNSMasq"),
 			wantError:        dnsMasqError,
 			wantErrorMessage: "set up dnsmasq: restart failed",
 		},
 		{
 			name:             "returns frankenphp setup error with step context without finishing step",
 			configureError:   configureError,
-			wantCalls:        []string{"web server install", "dnsmasq configure", "web server configure"},
+			wantCalls:        []string{"web server install", "composer install", "dnsmasq configure", "web server configure"},
 			wantEvents:       append(slices.Clone(dnsMasqEvents), "started: Setting up FrankenPHP and certificates"),
 			wantError:        configureError,
 			wantErrorMessage: "set up frankenphp and certificates: trust failed",
@@ -133,6 +158,10 @@ func TestInstallExecute(test *testing.T) {
 				DNSMasq: &fakeDNSMasq{
 					configureError: testCase.dnsMasqError,
 					calls:          &calls,
+				},
+				Composer: &fakeComposer{
+					installError: testCase.composerError,
+					calls:        &calls,
 				},
 			}
 

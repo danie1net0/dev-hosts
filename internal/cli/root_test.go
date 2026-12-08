@@ -7,10 +7,13 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"gitlab.com/danie1net0/dev-hosts/internal/platform/command/commandtest"
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/download"
 	"gitlab.com/danie1net0/dev-hosts/internal/platform/system"
 	"gitlab.com/danie1net0/dev-hosts/internal/setup"
+	"gitlab.com/danie1net0/dev-hosts/internal/tool/composer"
 	"gitlab.com/danie1net0/dev-hosts/internal/tool/dnsmasq"
 	"gitlab.com/danie1net0/dev-hosts/internal/tool/frankenphp"
 )
@@ -54,7 +57,7 @@ func TestRun(test *testing.T) {
 		webServer := &fakeWebServer{}
 		dnsMasq := &fakeDNSMasq{}
 		operatingSystem := system.NewOperatingSystem(system.Darwin)
-		services := setup.Services{WebServer: webServer, DNSMasq: dnsMasq}
+		services := setup.Services{WebServer: webServer, DNSMasq: dnsMasq, Composer: &fakeComposer{}}
 
 		console, output, errorOutput := bufferedConsole()
 
@@ -105,7 +108,7 @@ func TestRun(test *testing.T) {
 	})
 
 	test.Run("prints error once without usage when install fails", func(test *testing.T) {
-		services := setup.Services{WebServer: &fakeWebServer{installError: errors.New("download failed")}, DNSMasq: &fakeDNSMasq{}}
+		services := setup.Services{WebServer: &fakeWebServer{installError: errors.New("download failed")}, DNSMasq: &fakeDNSMasq{}, Composer: &fakeComposer{}}
 		console, _, errorOutput := bufferedConsole()
 
 		run(dependenciesWith(debianOperatingSystem(), services), []string{"install"}, console)
@@ -157,6 +160,10 @@ func TestBuildPaths(test *testing.T) {
 		if want := filepath.Join(homePath, ".config", "devhosts", "sites"); paths.sitesDirectory != want {
 			test.Errorf("sites directory = %q, want %q", paths.sitesDirectory, want)
 		}
+
+		if paths.homeDirectory != homePath {
+			test.Errorf("home directory = %q, want %q", paths.homeDirectory, homePath)
+		}
 	})
 
 	test.Run("returns home directory error with context", func(test *testing.T) {
@@ -170,17 +177,22 @@ func TestBuildPaths(test *testing.T) {
 	})
 }
 
+var (
+	testPaths  = globalPaths{homeDirectory: "/home/me", sitesDirectory: "/home/me/.config/devhosts/sites"}
+	testClient = download.NewClient(time.Second)
+)
+
 func TestBuildDependencies(test *testing.T) {
 	test.Run("keeps given paths", func(test *testing.T) {
-		paths := globalPaths{sitesDirectory: "/home/me/.config/devhosts/sites"}
+		paths := testPaths
 
-		if got := buildDependencies(paths).paths; got != paths {
+		if got := buildDependencies(paths, testClient).paths; got != paths {
 			test.Errorf("paths = %+v, want %+v", got, paths)
 		}
 	})
 
 	test.Run("detects operating system with system detect", func(test *testing.T) {
-		dependencies := buildDependencies(globalPaths{sitesDirectory: "/home/me/.config/devhosts/sites"})
+		dependencies := buildDependencies(testPaths, testClient)
 
 		got := reflect.ValueOf(dependencies.detect).Pointer()
 		want := reflect.ValueOf(system.Detect).Pointer()
@@ -193,7 +205,7 @@ func TestBuildDependencies(test *testing.T) {
 		commandtest.InstallFakeCommandWithOutput(test, "brew", "/opt/homebrew\n", 0)
 		operatingSystem := system.NewOperatingSystem(system.Darwin)
 
-		services, err := buildDependencies(globalPaths{sitesDirectory: "/home/me/.config/devhosts/sites"}).newServices(operatingSystem)
+		services, err := buildDependencies(testPaths, testClient).newServices(operatingSystem)
 
 		if err != nil {
 			test.Fatalf("error = %v, want nil", err)
@@ -208,13 +220,18 @@ func TestBuildDependencies(test *testing.T) {
 		if !isDNSMasqDarwin {
 			test.Errorf("dnsmasq = %T, want *dnsmasq.Darwin", services.DNSMasq)
 		}
+
+		_, isComposer := services.Composer.(*composer.Composer)
+		if !isComposer {
+			test.Errorf("composer = %T, want *composer.Composer", services.Composer)
+		}
 	})
 
 	test.Run("returns brew prefix error without services on macos", func(test *testing.T) {
 		commandtest.InstallFakeCommand(test, "brew", 1)
 		operatingSystem := system.NewOperatingSystem(system.Darwin)
 
-		services, err := buildDependencies(globalPaths{sitesDirectory: "/home/me/.config/devhosts/sites"}).newServices(operatingSystem)
+		services, err := buildDependencies(testPaths, testClient).newServices(operatingSystem)
 
 		if services != (setup.Services{}) {
 			test.Errorf("services = %+v, want empty", services)
@@ -228,7 +245,7 @@ func TestBuildDependencies(test *testing.T) {
 	test.Run("creates debian services on debian", func(test *testing.T) {
 		operatingSystem := system.NewOperatingSystem(system.Debian)
 
-		services, err := buildDependencies(globalPaths{sitesDirectory: "/home/me/.config/devhosts/sites"}).newServices(operatingSystem)
+		services, err := buildDependencies(testPaths, testClient).newServices(operatingSystem)
 
 		if err != nil {
 			test.Fatalf("error = %v, want nil", err)
@@ -243,6 +260,11 @@ func TestBuildDependencies(test *testing.T) {
 		if !isDNSMasqDebian {
 			test.Errorf("dnsmasq = %T, want *dnsmasq.Debian", services.DNSMasq)
 		}
+
+		_, isComposer := services.Composer.(*composer.Composer)
+		if !isComposer {
+			test.Errorf("composer = %T, want *composer.Composer", services.Composer)
+		}
 	})
 
 	unsupportedFamilies := []system.Family{system.Arch, system.Fedora}
@@ -250,7 +272,7 @@ func TestBuildDependencies(test *testing.T) {
 		test.Run("returns error for unsupported "+string(family), func(test *testing.T) {
 			operatingSystem := system.NewOperatingSystem(family)
 
-			services, err := buildDependencies(globalPaths{sitesDirectory: "/home/me/.config/devhosts/sites"}).newServices(operatingSystem)
+			services, err := buildDependencies(testPaths, testClient).newServices(operatingSystem)
 
 			if services != (setup.Services{}) {
 				test.Errorf("services = %+v, want empty", services)
