@@ -1,6 +1,6 @@
 package system
 
-import "gitlab.com/danie1net0/dev-hosts/internal/command"
+import "gitlab.com/danie1net0/dev-hosts/internal/platform/command"
 
 type Systemd struct{}
 

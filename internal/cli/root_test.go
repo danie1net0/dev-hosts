@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"gitlab.com/danie1net0/dev-hosts/internal/command/commandtest"
-	"gitlab.com/danie1net0/dev-hosts/internal/dnsmasq"
-	"gitlab.com/danie1net0/dev-hosts/internal/frankenphp"
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/command/commandtest"
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/system"
 	"gitlab.com/danie1net0/dev-hosts/internal/setup"
-	"gitlab.com/danie1net0/dev-hosts/internal/system"
+	"gitlab.com/danie1net0/dev-hosts/internal/tool/dnsmasq"
+	"gitlab.com/danie1net0/dev-hosts/internal/tool/frankenphp"
 )
 
 func TestRootCommand(test *testing.T) {

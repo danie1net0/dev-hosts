@@ -5,8 +5,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"gitlab.com/danie1net0/dev-hosts/internal/command"
-	"gitlab.com/danie1net0/dev-hosts/internal/configfile"
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/command"
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/configfile"
 )
 
 const resolverConfigPath = "/etc/resolver/test"

@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"gitlab.com/danie1net0/dev-hosts/internal/command/commandtest"
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/command/commandtest"
 )
 
 func TestSystemd(test *testing.T) {

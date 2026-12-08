@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"gitlab.com/danie1net0/dev-hosts/internal/command/commandtest"
-	"gitlab.com/danie1net0/dev-hosts/internal/packagemanager"
-	"gitlab.com/danie1net0/dev-hosts/internal/system"
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/command/commandtest"
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/packagemanager"
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/system"
 )
 
 var _ Apt = (*packagemanager.Apt)(nil)

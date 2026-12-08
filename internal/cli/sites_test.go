@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/system"
 	"gitlab.com/danie1net0/dev-hosts/internal/setup"
-	"gitlab.com/danie1net0/dev-hosts/internal/system"
 )
 
 func linkDependencies(test *testing.T, webServer *fakeWebServer) commandDependencies {

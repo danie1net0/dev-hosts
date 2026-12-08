@@ -6,11 +6,11 @@ import (
 	"path/filepath"
 
 	"github.com/spf13/cobra"
-	"gitlab.com/danie1net0/dev-hosts/internal/dnsmasq"
-	"gitlab.com/danie1net0/dev-hosts/internal/frankenphp"
-	"gitlab.com/danie1net0/dev-hosts/internal/packagemanager"
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/packagemanager"
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/system"
 	"gitlab.com/danie1net0/dev-hosts/internal/setup"
-	"gitlab.com/danie1net0/dev-hosts/internal/system"
+	"gitlab.com/danie1net0/dev-hosts/internal/tool/dnsmasq"
+	"gitlab.com/danie1net0/dev-hosts/internal/tool/frankenphp"
 )
 
 type globalPaths struct {
