@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,17 +21,23 @@ const (
 	binaryRelativePath   = ".local/bin/" + composerBinary
 )
 
+type Downloader interface {
+	Download(url string) ([]byte, error)
+}
+
 type Composer struct {
 	installerPath      string
 	temporaryDirectory string
 	expectedChecksum   string
 	calculatedChecksum string
 	destinationPath    string
+	downloader         Downloader
 }
 
-func NewComposer(homeDirectory string) *Composer {
+func NewComposer(homeDirectory string, downloader Downloader) *Composer {
 	return &Composer{
 		destinationPath: filepath.Join(homeDirectory, binaryRelativePath),
+		downloader:      downloader,
 	}
 }
 
@@ -104,7 +109,7 @@ func (composer *Composer) createTemporaryDirectory() error {
 }
 
 func (composer *Composer) downloadInstaller() error {
-	installer, err := download(composerInstallerURL)
+	installer, err := composer.downloader.Download(composerInstallerURL)
 	if err != nil {
 		return err
 	}
@@ -121,7 +126,7 @@ func (composer *Composer) downloadInstaller() error {
 }
 
 func (composer *Composer) downloadExpectedChecksum() error {
-	checksum, err := download(checksumURL)
+	checksum, err := composer.downloader.Download(checksumURL)
 	if err != nil {
 		return err
 	}
@@ -169,23 +174,4 @@ func (composer *Composer) installBinary() error {
 	}
 
 	return nil
-}
-
-func download(url string) ([]byte, error) {
-	response, err := http.Get(url)
-	if err != nil {
-		return nil, fmt.Errorf("download from %s: %w", url, err)
-	}
-	defer response.Body.Close()
-
-	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("download from %s with status %s", url, response.Status)
-	}
-
-	body, err := io.ReadAll(response.Body)
-	if err != nil {
-		return nil, fmt.Errorf("read response body: %w", err)
-	}
-
-	return body, nil
 }
