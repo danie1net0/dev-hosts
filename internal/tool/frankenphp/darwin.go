@@ -2,6 +2,7 @@ package frankenphp
 
 import (
 	"fmt"
+	"os/exec"
 	"path/filepath"
 
 	"gitlab.com/danie1net0/dev-hosts/internal/platform/command"
@@ -20,6 +21,7 @@ type Brew interface {
 	Trust(formulas ...string) error
 	Install(packages ...string) error
 	InstallWithoutLink(packages ...string) error
+	Link(formula string) error
 	Prefix() (string, error)
 	StartService(service string) error
 	StopService(service string) error
@@ -45,21 +47,18 @@ func NewDarwin(brew Brew, sitesDirectory string) (*Darwin, error) {
 }
 
 func (darwin *Darwin) Install() error {
-	if darwin.brew.IsInstalled(frankenphpFormula) {
-		return nil
+	steps := []func() error{
+		darwin.installFrankenPHP,
+		darwin.linkPHP,
 	}
 
-	err := darwin.brew.Trust(phpZTSFormula, frankenphpFormula)
-	if err != nil {
-		return fmt.Errorf("trust formulas: %w", err)
+	for _, step := range steps {
+		if err := step(); err != nil {
+			return err
+		}
 	}
 
-	err = darwin.brew.InstallWithoutLink(phpZTSFormula)
-	if err != nil {
-		return fmt.Errorf("install php-zts: %w", err)
-	}
-
-	return darwin.brew.Install(frankenphpFormula)
+	return nil
 }
 
 func (darwin *Darwin) Configure() error {
@@ -86,6 +85,36 @@ func (darwin *Darwin) Configure() error {
 func (darwin *Darwin) Reload() error {
 	if err := command.RunSilently(frankenphpBinaryName, "reload", "--config", darwin.caddyfilePath); err != nil {
 		return fmt.Errorf("reload frankenphp: %w", err)
+	}
+
+	return nil
+}
+
+func (darwin *Darwin) installFrankenPHP() error {
+	if darwin.brew.IsInstalled(frankenphpFormula) {
+		return nil
+	}
+
+	err := darwin.brew.Trust(phpZTSFormula, frankenphpFormula)
+	if err != nil {
+		return fmt.Errorf("trust formulas: %w", err)
+	}
+
+	err = darwin.brew.InstallWithoutLink(phpZTSFormula)
+	if err != nil {
+		return fmt.Errorf("install php-zts: %w", err)
+	}
+
+	return darwin.brew.Install(frankenphpFormula)
+}
+
+func (darwin *Darwin) linkPHP() error {
+	if _, err := exec.LookPath("php"); err == nil {
+		return nil
+	}
+
+	if err := darwin.brew.Link(phpZTSFormula); err != nil {
+		return fmt.Errorf("link php-zts: %w", err)
 	}
 
 	return nil

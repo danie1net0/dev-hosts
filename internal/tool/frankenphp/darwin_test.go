@@ -22,6 +22,7 @@ type fakeBrew struct {
 	trustError              error
 	installWithoutLinkError error
 	installError            error
+	linkError               error
 	stopError               error
 	startError              error
 	calls                   []string
@@ -49,6 +50,12 @@ func (brew *fakeBrew) Install(packages ...string) error {
 	brew.calls = append(brew.calls, "install: "+strings.Join(packages, " "))
 
 	return brew.installError
+}
+
+func (brew *fakeBrew) Link(formula string) error {
+	brew.calls = append(brew.calls, "link: "+formula)
+
+	return brew.linkError
 }
 
 func (brew *fakeBrew) Prefix() (string, error) {
@@ -151,15 +158,18 @@ func TestDarwinInstall(test *testing.T) {
 	trustError := errors.New("trust failed")
 	installWithoutLinkError := errors.New("php-zts failed")
 	installError := errors.New("frankenphp failed")
+	linkError := errors.New("link failed")
 
 	isInstalledCall := "is installed: dunglas/frankenphp/frankenphp"
 	trustCall := "trust: shivammathur/php/php-zts dunglas/frankenphp/frankenphp"
 	installWithoutLinkCall := "install without link: shivammathur/php/php-zts"
 	installCall := "install: dunglas/frankenphp/frankenphp"
+	linkCall := "link: shivammathur/php/php-zts"
 
 	testCases := []struct {
 		name             string
 		brew             *fakeBrew
+		phpInPath        bool
 		wantCalls        []string
 		wantError        error
 		wantErrorMessage string
@@ -167,29 +177,48 @@ func TestDarwinInstall(test *testing.T) {
 		{
 			name:      "trusts formulas and installs php-zts without link before frankenphp",
 			brew:      &fakeBrew{},
+			phpInPath: true,
 			wantCalls: []string{isInstalledCall, trustCall, installWithoutLinkCall, installCall},
 		},
 		{
-			name:      "skips every step when frankenphp is already installed",
+			name:      "links php-zts after installing frankenphp when php is missing",
+			brew:      &fakeBrew{},
+			wantCalls: []string{isInstalledCall, trustCall, installWithoutLinkCall, installCall, linkCall},
+		},
+		{
+			name:      "skips every step when frankenphp is installed and php is in path",
 			brew:      &fakeBrew{installed: true},
+			phpInPath: true,
 			wantCalls: []string{isInstalledCall},
 		},
 		{
-			name:             "returns trust error with context without installing",
+			name:      "links php-zts when frankenphp is already installed but php is missing",
+			brew:      &fakeBrew{installed: true},
+			wantCalls: []string{isInstalledCall, linkCall},
+		},
+		{
+			name:             "returns link error with context",
+			brew:             &fakeBrew{installed: true, linkError: linkError},
+			wantCalls:        []string{isInstalledCall, linkCall},
+			wantError:        linkError,
+			wantErrorMessage: "link php-zts: link failed",
+		},
+		{
+			name:             "returns trust error with context without installing or linking",
 			brew:             &fakeBrew{trustError: trustError},
 			wantCalls:        []string{isInstalledCall, trustCall},
 			wantError:        trustError,
 			wantErrorMessage: "trust formulas: trust failed",
 		},
 		{
-			name:             "returns php-zts error with context without installing frankenphp",
+			name:             "returns php-zts error with context without installing frankenphp or linking",
 			brew:             &fakeBrew{installWithoutLinkError: installWithoutLinkError},
 			wantCalls:        []string{isInstalledCall, trustCall, installWithoutLinkCall},
 			wantError:        installWithoutLinkError,
 			wantErrorMessage: "install php-zts: php-zts failed",
 		},
 		{
-			name:             "returns frankenphp error without extra context",
+			name:             "returns frankenphp error without extra context and without linking",
 			brew:             &fakeBrew{installError: installError},
 			wantCalls:        []string{isInstalledCall, trustCall, installWithoutLinkCall, installCall},
 			wantError:        installError,
@@ -199,6 +228,12 @@ func TestDarwinInstall(test *testing.T) {
 
 	for _, testCase := range testCases {
 		test.Run(testCase.name, func(test *testing.T) {
+			test.Setenv("PATH", test.TempDir())
+
+			if testCase.phpInPath {
+				commandtest.InstallFakeCommand(test, "php", 0)
+			}
+
 			err := (&Darwin{brew: testCase.brew}).Install()
 
 			if !errors.Is(err, testCase.wantError) {

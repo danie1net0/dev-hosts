@@ -25,6 +25,10 @@ func (brew *Brew) InstallWithoutLink(packages ...string) error {
 	return command.Run(brew.Name(), append([]string{"install", "--skip-link"}, packages...)...)
 }
 
+func (brew *Brew) Link(formula string) error {
+	return command.Run(brew.Name(), "link", formula)
+}
+
 func (brew *Brew) IsInstalled(packageName string) bool {
 	return command.RunSilently(brew.Name(), "list", packageName) == nil
 }

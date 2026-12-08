@@ -77,6 +77,37 @@ func TestBrewInstallWithoutLink(test *testing.T) {
 	})
 }
 
+func TestBrewLink(test *testing.T) {
+	test.Run("runs brew link with formula", func(test *testing.T) {
+		logPath := commandtest.InstallFakeCommand(test, "brew", 0)
+
+		if err := NewBrew().Link("shivammathur/php/php-zts"); err != nil {
+			test.Fatalf("unexpected error: %v", err)
+		}
+
+		if got, want := commandtest.ReadCalls(test, logPath), []string{"link shivammathur/php/php-zts"}; !reflect.DeepEqual(got, want) {
+			test.Errorf("brew calls = %v, want %v", got, want)
+		}
+	})
+
+	test.Run("returns exit error when brew fails", func(test *testing.T) {
+		commandtest.InstallFakeCommand(test, "brew", 1)
+
+		var exitError *exec.ExitError
+		if err := NewBrew().Link("shivammathur/php/php-zts"); !errors.As(err, &exitError) {
+			test.Errorf("error = %v, want *exec.ExitError", err)
+		}
+	})
+
+	test.Run("returns not found error when brew is missing", func(test *testing.T) {
+		test.Setenv("PATH", test.TempDir())
+
+		if err := NewBrew().Link("shivammathur/php/php-zts"); !errors.Is(err, exec.ErrNotFound) {
+			test.Errorf("error = %v, want %v", err, exec.ErrNotFound)
+		}
+	})
+}
+
 func TestBrewTrust(test *testing.T) {
 	test.Run("runs brew trust with every formula", func(test *testing.T) {
 		logPath := commandtest.InstallFakeCommand(test, "brew", 0)
