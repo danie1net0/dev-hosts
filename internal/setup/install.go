@@ -16,6 +16,8 @@ type DNSMasq interface {
 
 type Composer interface {
 	Install() error
+	BinaryDirectory() string
+	IsInPath() bool
 }
 
 type Services struct {
@@ -77,5 +79,17 @@ func (install *Install) Execute() error {
 		install.reporter.StepFinished(step.description)
 	}
 
+	install.warnWhenComposerIsNotInPath()
+
 	return nil
+}
+
+func (install *Install) warnWhenComposerIsNotInPath() {
+	if install.services.Composer.IsInPath() {
+		return
+	}
+
+	binaryDirectory := install.services.Composer.BinaryDirectory()
+
+	install.reporter.Warning(fmt.Sprintf("%s is not in your PATH, add it to use composer: export PATH=\"%s:$PATH\"", binaryDirectory, binaryDirectory))
 }

@@ -10,12 +10,13 @@ import (
 )
 
 const (
-	resetStyle = "\033[0m"
-	boldStyle  = "\033[1m"
-	dimStyle   = "\033[2m"
-	redStyle   = "\033[31m"
-	greenStyle = "\033[32m"
-	cyanStyle  = "\033[36m"
+	resetStyle  = "\033[0m"
+	boldStyle   = "\033[1m"
+	dimStyle    = "\033[2m"
+	redStyle    = "\033[31m"
+	greenStyle  = "\033[32m"
+	yellowStyle = "\033[33m"
+	cyanStyle   = "\033[36m"
 )
 
 type console struct {
@@ -40,6 +41,10 @@ func (console *console) Info(message string) {
 
 func (console *console) Success(message string) {
 	write(console.output, console.colorOutput, message, paint(greenStyle+boldStyle, "✓")+" "+message)
+}
+
+func (console *console) Warning(message string) {
+	write(console.output, console.colorOutput, "Warning: "+message, paint(yellowStyle+boldStyle, "Warning:")+" "+message)
 }
 
 func (console *console) Error(err error) {

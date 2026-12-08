@@ -70,7 +70,16 @@ func (dnsMasq *fakeDNSMasq) Configure() error {
 
 type fakeComposer struct {
 	installError error
+	outsidePath  bool
 	calls        int
+}
+
+func (*fakeComposer) BinaryDirectory() string {
+	return "/home/me/.local/bin"
+}
+
+func (composer *fakeComposer) IsInPath() bool {
+	return !composer.outsidePath
 }
 
 func (composer *fakeComposer) Install() error {
@@ -240,6 +249,22 @@ func TestInstallCommand(test *testing.T) {
 			}
 		})
 	}
+
+	test.Run("warns at the end when composer directory is not in path", func(test *testing.T) {
+		services := setup.Services{WebServer: &fakeWebServer{}, DNSMasq: &fakeDNSMasq{}, Composer: &fakeComposer{outsidePath: true}}
+
+		result := executeCommand(dependenciesWith(debianOperatingSystem(), services), "install")
+
+		if result.err != nil {
+			test.Fatalf("error = %v, want nil", result.err)
+		}
+
+		wantOutput := detectingOutput + frankenPHPOutput + composerOutput + dnsMasqOutput + webServerSetupOutput +
+			"Warning: /home/me/.local/bin is not in your PATH, add it to use composer: export PATH=\"/home/me/.local/bin:$PATH\"\n"
+		if result.output != wantOutput {
+			test.Errorf("output = %q, want %q", result.output, wantOutput)
+		}
+	})
 
 	test.Run("returns detect error without installing", func(test *testing.T) {
 		detectError := errors.New("windows is not supported yet")

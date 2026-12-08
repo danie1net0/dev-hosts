@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"gitlab.com/danie1net0/dev-hosts/internal/platform/command"
@@ -39,6 +40,18 @@ func NewComposer(homeDirectory string, downloader Downloader) *Composer {
 		destinationPath: filepath.Join(homeDirectory, binaryRelativePath),
 		downloader:      downloader,
 	}
+}
+
+func (composer *Composer) BinaryDirectory() string {
+	return filepath.Dir(composer.destinationPath)
+}
+
+func (composer *Composer) IsInPath() bool {
+	binaryDirectory := composer.BinaryDirectory()
+
+	return slices.ContainsFunc(filepath.SplitList(os.Getenv("PATH")), func(directory string) bool {
+		return filepath.Clean(directory) == binaryDirectory
+	})
 }
 
 func (composer *Composer) Install() error {
@@ -163,7 +176,7 @@ func (composer *Composer) verifyChecksum() error {
 }
 
 func (composer *Composer) installBinary() error {
-	installDirectory := filepath.Dir(composer.destinationPath)
+	installDirectory := composer.BinaryDirectory()
 
 	if err := os.MkdirAll(installDirectory, 0o755); err != nil {
 		return fmt.Errorf("create destination directory: %w", err)

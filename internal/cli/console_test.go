@@ -60,6 +60,11 @@ func TestConsole(test *testing.T) {
 				wantOutput: "Installing FrankenPHP: done\n",
 			},
 			{
+				name:       "warning message",
+				write:      func(console *console) { console.Warning("/home/me/.local/bin is not in your PATH") },
+				wantOutput: "Warning: /home/me/.local/bin is not in your PATH\n",
+			},
+			{
 				name:            "error in error output only",
 				write:           func(console *console) { console.Error(errors.New("install frankenphp: download failed")) },
 				wantErrorOutput: "Error: install frankenphp: download failed\n",
@@ -90,6 +95,11 @@ func TestConsole(test *testing.T) {
 				name:       "finished step with green check",
 				write:      func(console *console) { console.StepFinished("Installing FrankenPHP") },
 				wantOutput: "\033[32m✓\033[0m Installing FrankenPHP\n",
+			},
+			{
+				name:       "warning message with yellow prefix",
+				write:      func(console *console) { console.Warning("/home/me/.local/bin is not in your PATH") },
+				wantOutput: "\033[33m\033[1mWarning:\033[0m /home/me/.local/bin is not in your PATH\n",
 			},
 			{
 				name:            "error with red prefix in error output only",

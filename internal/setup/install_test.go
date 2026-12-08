@@ -11,6 +11,10 @@ type fakeReporter struct {
 	events []string
 }
 
+func (reporter *fakeReporter) Warning(message string) {
+	reporter.events = append(reporter.events, "warning: "+message)
+}
+
 func (reporter *fakeReporter) StepStarted(description string) {
 	reporter.events = append(reporter.events, "started: "+description)
 }
@@ -56,7 +60,16 @@ func (dnsMasq *fakeDNSMasq) Configure() error {
 
 type fakeComposer struct {
 	installError error
+	outsidePath  bool
 	calls        *[]string
+}
+
+func (*fakeComposer) BinaryDirectory() string {
+	return "/home/me/.local/bin"
+}
+
+func (composer *fakeComposer) IsInPath() bool {
+	return !composer.outsidePath
 }
 
 func (composer *fakeComposer) Install() error {
@@ -99,6 +112,7 @@ func TestInstallExecute(test *testing.T) {
 		name             string
 		installError     error
 		composerError    error
+		outsidePath      bool
 		dnsMasqError     error
 		configureError   error
 		wantCalls        []string
@@ -110,6 +124,23 @@ func TestInstallExecute(test *testing.T) {
 			name:       "installs frankenphp and composer, sets up dnsmasq and then sets up frankenphp",
 			wantCalls:  []string{"web server install", "composer install", "dnsmasq configure", "web server configure"},
 			wantEvents: allEvents,
+		},
+		{
+			name:        "warns after every step when composer directory is not in path",
+			outsidePath: true,
+			wantCalls:   []string{"web server install", "composer install", "dnsmasq configure", "web server configure"},
+			wantEvents: append(slices.Clone(allEvents),
+				`warning: /home/me/.local/bin is not in your PATH, add it to use composer: export PATH="/home/me/.local/bin:$PATH"`,
+			),
+		},
+		{
+			name:             "does not warn about path when a step fails",
+			outsidePath:      true,
+			composerError:    composerError,
+			wantCalls:        []string{"web server install", "composer install"},
+			wantEvents:       append(slices.Clone(frankenPHPEvents), "started: Installing Composer"),
+			wantError:        composerError,
+			wantErrorMessage: "install composer: checksum mismatch",
 		},
 		{
 			name:             "returns frankenphp install error with step context without running next steps",
@@ -161,6 +192,7 @@ func TestInstallExecute(test *testing.T) {
 				},
 				Composer: &fakeComposer{
 					installError: testCase.composerError,
+					outsidePath:  testCase.outsidePath,
 					calls:        &calls,
 				},
 			}

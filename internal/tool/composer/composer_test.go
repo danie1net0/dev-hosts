@@ -381,3 +381,36 @@ func TestComposerInstall(test *testing.T) {
 		assertDirectoryEmpty(test, temporaryDirectory)
 	})
 }
+
+func TestComposerBinaryDirectory(test *testing.T) {
+	composer := NewComposer("/home/me", validDownloader())
+
+	if got, want := composer.BinaryDirectory(), "/home/me/.local/bin"; got != want {
+		test.Errorf("BinaryDirectory() = %q, want %q", got, want)
+	}
+}
+
+func TestComposerIsInPath(test *testing.T) {
+	testCases := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{name: "returns true when binary directory is in path", path: "/usr/bin:/home/me/.local/bin:/bin", want: true},
+		{name: "returns true when binary directory is the only entry", path: "/home/me/.local/bin", want: true},
+		{name: "returns true when path entry has trailing slash", path: "/usr/bin:/home/me/.local/bin/", want: true},
+		{name: "returns false when binary directory is missing", path: "/usr/bin:/bin", want: false},
+		{name: "returns false when path is empty", path: "", want: false},
+		{name: "returns false when path entry only shares the prefix", path: "/home/me/.local/binaries:/home/me/.local", want: false},
+	}
+
+	for _, testCase := range testCases {
+		test.Run(testCase.name, func(test *testing.T) {
+			test.Setenv("PATH", testCase.path)
+
+			if got := NewComposer("/home/me", validDownloader()).IsInPath(); got != testCase.want {
+				test.Errorf("IsInPath() = %v, want %v", got, testCase.want)
+			}
+		})
+	}
+}
