@@ -7,7 +7,6 @@ import (
 	"os"
 	"runtime"
 	"slices"
-	"strings"
 )
 
 type Family string
@@ -59,19 +58,16 @@ func Detect() (*OperatingSystem, error) {
 }
 
 func detectLinux(fileSystem fs.FS) (Family, error) {
-	osReleaseContent, err := readOSRelease(fileSystem)
+	osRelease, err := ReadOSRelease(fileSystem)
 	if err != nil {
 		return "", err
 	}
 
-	osReleaseFields := parseOSRelease(osReleaseContent)
-
-	osIdentifier := osReleaseFields["ID"]
-	if osIdentifier == "" {
+	if osRelease.ID == "" {
 		return "", errors.New("os-release has no ID")
 	}
 
-	candidates := append([]string{osIdentifier}, strings.Fields(osReleaseFields["ID_LIKE"])...)
+	candidates := append([]string{osRelease.ID}, osRelease.IDLike...)
 
 	for _, candidate := range candidates {
 		if slices.Contains(knownLinuxFamilies, Family(candidate)) {
@@ -79,30 +75,5 @@ func detectLinux(fileSystem fs.FS) (Family, error) {
 		}
 	}
 
-	return "", fmt.Errorf("unknown linux family %q", osIdentifier)
-}
-
-func readOSRelease(fileSystem fs.FS) (string, error) {
-	osReleaseFileContent, err := fs.ReadFile(fileSystem, "etc/os-release")
-	if err != nil {
-		return "", fmt.Errorf("unable to read os-release: %w", err)
-	}
-
-	return string(osReleaseFileContent), nil
-}
-
-func parseOSRelease(osReleaseContent string) map[string]string {
-	osReleaseLines := strings.Split(osReleaseContent, "\n")
-	osReleaseFields := make(map[string]string)
-
-	for _, line := range osReleaseLines {
-		key, value, found := strings.Cut(line, "=")
-		if !found {
-			continue
-		}
-
-		osReleaseFields[key] = strings.Trim(value, "\"'")
-	}
-
-	return osReleaseFields
+	return "", fmt.Errorf("unknown linux family %q", osRelease.ID)
 }

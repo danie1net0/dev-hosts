@@ -43,86 +43,6 @@ func errorMessage(err error) string {
 	return err.Error()
 }
 
-func TestParseOSRelease(test *testing.T) {
-	testCases := []struct {
-		name       string
-		content    string
-		wantFields map[string]string
-	}{
-		{
-			name:       "parses unquoted values",
-			content:    "ID=debian\nVERSION_ID=12",
-			wantFields: map[string]string{"ID": "debian", "VERSION_ID": "12"},
-		},
-		{
-			name:       "removes double quotes",
-			content:    `PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"`,
-			wantFields: map[string]string{"PRETTY_NAME": "Debian GNU/Linux 12 (bookworm)"},
-		},
-		{
-			name:       "removes single quotes",
-			content:    "ID='fedora'",
-			wantFields: map[string]string{"ID": "fedora"},
-		},
-		{
-			name:       "keeps equals sign inside value",
-			content:    `HOME_URL="https://example.com/?page=1"`,
-			wantFields: map[string]string{"HOME_URL": "https://example.com/?page=1"},
-		},
-		{
-			name:       "keeps empty value",
-			content:    "VARIANT_ID=",
-			wantFields: map[string]string{"VARIANT_ID": ""},
-		},
-		{
-			name:       "ignores lines without separator",
-			content:    "# comment\n\nID=arch\n",
-			wantFields: map[string]string{"ID": "arch"},
-		},
-		{
-			name:       "returns empty map for empty content",
-			content:    "",
-			wantFields: map[string]string{},
-		},
-	}
-
-	for _, testCase := range testCases {
-		test.Run(testCase.name, func(test *testing.T) {
-			fields := parseOSRelease(testCase.content)
-
-			if !reflect.DeepEqual(fields, testCase.wantFields) {
-				test.Errorf("fields = %v, want %v", fields, testCase.wantFields)
-			}
-		})
-	}
-}
-
-func TestReadOSRelease(test *testing.T) {
-	test.Run("returns file content", func(test *testing.T) {
-		content, err := readOSRelease(newOSReleaseFileSystem("ID=debian\n"))
-
-		if err != nil {
-			test.Fatalf("error = %v, want nil", err)
-		}
-
-		if content != "ID=debian\n" {
-			test.Errorf("content = %q, want %q", content, "ID=debian\n")
-		}
-	})
-
-	test.Run("wraps missing file error", func(test *testing.T) {
-		content, err := readOSRelease(fstest.MapFS{})
-
-		if !errors.Is(err, fs.ErrNotExist) {
-			test.Errorf("error = %v, want %v", err, fs.ErrNotExist)
-		}
-
-		if content != "" {
-			test.Errorf("content = %q, want empty", content)
-		}
-	})
-}
-
 func TestDetectLinux(test *testing.T) {
 	testCases := []struct {
 		name             string
@@ -164,6 +84,21 @@ func TestDetectLinux(test *testing.T) {
 			name:       "prefers ID over ID_LIKE",
 			content:    "ID=fedora\nID_LIKE=debian",
 			wantFamily: Fedora,
+		},
+		{
+			name:       "detects pop os as debian by ID_LIKE",
+			content:    popOSRelease,
+			wantFamily: Debian,
+		},
+		{
+			name:       "detects debian without ID_LIKE",
+			content:    debianOSRelease,
+			wantFamily: Debian,
+		},
+		{
+			name:       "detects arch without ID_LIKE and codename",
+			content:    archOSRelease,
+			wantFamily: Arch,
 		},
 		{
 			name:             "returns error for unknown family",
