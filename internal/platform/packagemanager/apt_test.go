@@ -26,7 +26,7 @@ func TestAptName(test *testing.T) {
 
 func TestAptInstall(test *testing.T) {
 	test.Run("runs apt-get install as root with every package", func(test *testing.T) {
-		commandtest.InstallPassthroughSudo(test)
+		sudoLogPath := commandtest.InstallPassthroughSudo(test)
 		logPath := commandtest.InstallFakeCommand(test, "apt-get", 0)
 
 		err := NewApt(nil).Install("caddy", "mkcert")
@@ -34,8 +34,13 @@ func TestAptInstall(test *testing.T) {
 			test.Fatalf("unexpected error: %v", err)
 		}
 
-		if got, want := commandtest.ReadCalls(test, logPath), []string{"install -y caddy mkcert"}; !reflect.DeepEqual(got, want) {
+		if got, want := commandtest.ReadCalls(test, logPath), []string{"-o DPkg::Lock::Timeout=60 install -y caddy mkcert"}; !reflect.DeepEqual(got, want) {
 			test.Errorf("apt-get calls = %v, want %v", got, want)
+		}
+
+		wantSudoCalls := []string{"env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 install -y caddy mkcert"}
+		if got := commandtest.ReadCalls(test, sudoLogPath); !reflect.DeepEqual(got, wantSudoCalls) {
+			test.Errorf("sudo calls = %v, want %v", got, wantSudoCalls)
 		}
 	})
 
@@ -45,6 +50,36 @@ func TestAptInstall(test *testing.T) {
 
 		var exitError *exec.ExitError
 		if err := NewApt(nil).Install("caddy"); !errors.As(err, &exitError) || exitError.ExitCode() != 100 {
+			test.Errorf("error = %v, want exit status 100", err)
+		}
+	})
+}
+
+func TestAptUpdate(test *testing.T) {
+	test.Run("runs noninteractive apt-get update as root with lock timeout", func(test *testing.T) {
+		sudoLogPath := commandtest.InstallPassthroughSudo(test)
+		logPath := commandtest.InstallFakeCommand(test, "apt-get", 0)
+
+		if err := NewApt(nil).Update(); err != nil {
+			test.Fatalf("unexpected error: %v", err)
+		}
+
+		if got, want := commandtest.ReadCalls(test, logPath), []string{"-o DPkg::Lock::Timeout=60 update"}; !reflect.DeepEqual(got, want) {
+			test.Errorf("apt-get calls = %v, want %v", got, want)
+		}
+
+		wantSudoCalls := []string{"env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 update"}
+		if got := commandtest.ReadCalls(test, sudoLogPath); !reflect.DeepEqual(got, wantSudoCalls) {
+			test.Errorf("sudo calls = %v, want %v", got, wantSudoCalls)
+		}
+	})
+
+	test.Run("returns exit error when apt-get fails", func(test *testing.T) {
+		commandtest.InstallPassthroughSudo(test)
+		commandtest.InstallFakeCommand(test, "apt-get", 100)
+
+		var exitError *exec.ExitError
+		if err := NewApt(nil).Update(); !errors.As(err, &exitError) || exitError.ExitCode() != 100 {
 			test.Errorf("error = %v, want exit status 100", err)
 		}
 	})
@@ -170,7 +205,7 @@ func TestAptAddRepository(test *testing.T) {
 			test.Errorf("written source = %q, want %q", got, wantSourceLine)
 		}
 
-		if got, want := commandtest.ReadCalls(test, fakes.aptGetLogPath), []string{"update"}; !reflect.DeepEqual(got, want) {
+		if got, want := commandtest.ReadCalls(test, fakes.aptGetLogPath), []string{"-o DPkg::Lock::Timeout=60 update"}; !reflect.DeepEqual(got, want) {
 			test.Errorf("apt-get calls = %v, want %v", got, want)
 		}
 	})

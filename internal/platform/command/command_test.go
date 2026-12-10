@@ -2,8 +2,11 @@ package command
 
 import (
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"gitlab.com/danie1net0/dev-hosts/internal/platform/command/commandtest"
@@ -180,6 +183,99 @@ func TestRunAsRoot(test *testing.T) {
 
 		if want := []string{"a", "b"}; !reflect.DeepEqual(arguments, want) {
 			test.Errorf("arguments = %v, want %v", arguments, want)
+		}
+	})
+}
+
+func installEnvironmentRecorder(test *testing.T, name string, variable string) string {
+	test.Helper()
+
+	directory := test.TempDir()
+	recordPath := filepath.Join(directory, "recorded")
+	script := "#!/bin/sh\nprintf '%s|%s\\n' \"$" + variable + "\" \"$*\" >> '" + recordPath + "'\n"
+
+	err := os.WriteFile(filepath.Join(directory, name), []byte(script), 0o755)
+	if err != nil {
+		test.Fatal(err)
+	}
+
+	test.Setenv("PATH", directory+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	return recordPath
+}
+
+func readRecorded(test *testing.T, recordPath string) string {
+	test.Helper()
+
+	content, err := os.ReadFile(recordPath)
+	if err != nil {
+		test.Fatal(err)
+	}
+
+	return strings.TrimSpace(string(content))
+}
+
+func TestRunAsRootWithEnvironment(test *testing.T) {
+	test.Run("runs env with variables and command through sudo when not root", func(test *testing.T) {
+		stubEffectiveUserID(test, 1000)
+		sudoLogPath := commandtest.InstallPassthroughSudo(test)
+		recordPath := installEnvironmentRecorder(test, "tool", "FRONTEND")
+
+		err := RunAsRootWithEnvironment([]string{"FRONTEND=noninteractive", "OTHER=1"}, "tool", "a", "b")
+		if err != nil {
+			test.Fatalf("unexpected error: %v", err)
+		}
+
+		if got, want := commandtest.ReadCalls(test, sudoLogPath), []string{"env FRONTEND=noninteractive OTHER=1 tool a b"}; !reflect.DeepEqual(got, want) {
+			test.Errorf("sudo calls = %v, want %v", got, want)
+		}
+
+		if got, want := readRecorded(test, recordPath), "noninteractive|a b"; got != want {
+			test.Errorf("command saw %q, want %q", got, want)
+		}
+	})
+
+	test.Run("runs env directly when root", func(test *testing.T) {
+		stubEffectiveUserID(test, 0)
+		sudoLogPath := commandtest.InstallFakeCommand(test, "sudo", 1)
+		recordPath := installEnvironmentRecorder(test, "tool", "FRONTEND")
+
+		err := RunAsRootWithEnvironment([]string{"FRONTEND=noninteractive"}, "tool", "a")
+		if err != nil {
+			test.Fatalf("unexpected error: %v", err)
+		}
+
+		if got, want := readRecorded(test, recordPath), "noninteractive|a"; got != want {
+			test.Errorf("command saw %q, want %q", got, want)
+		}
+
+		commandtest.AssertNoCalls(test, sudoLogPath)
+	})
+
+	test.Run("returns exit error of the command", func(test *testing.T) {
+		stubEffectiveUserID(test, 1000)
+		commandtest.InstallPassthroughSudo(test)
+		commandtest.InstallFakeCommand(test, "tool", 4)
+
+		var exitError *exec.ExitError
+		if err := RunAsRootWithEnvironment([]string{"FRONTEND=noninteractive"}, "tool"); !errors.As(err, &exitError) || exitError.ExitCode() != 4 {
+			test.Errorf("error = %v, want exit status 4", err)
+		}
+	})
+
+	test.Run("does not modify caller environment slice", func(test *testing.T) {
+		stubEffectiveUserID(test, 1000)
+		commandtest.InstallFakeCommand(test, "sudo", 0)
+		environment := make([]string, 1, 4)
+		environment[0] = "FRONTEND=noninteractive"
+
+		err := RunAsRootWithEnvironment(environment, "tool", "a")
+		if err != nil {
+			test.Fatalf("unexpected error: %v", err)
+		}
+
+		if got := environment[:cap(environment)][1]; got != "" {
+			test.Errorf("environment backing array changed to %q, want untouched", got)
 		}
 	})
 }

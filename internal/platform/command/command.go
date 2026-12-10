@@ -37,6 +37,15 @@ func RunAsRoot(name string, arguments ...string) error {
 	return attachStandardStreams(rootCommand(name, arguments...)).Run()
 }
 
+func RunAsRootWithEnvironment(environment []string, name string, arguments ...string) error {
+	prefixed := make([]string, 0, len(environment)+1+len(arguments))
+	prefixed = append(prefixed, environment...)
+	prefixed = append(prefixed, name)
+	prefixed = append(prefixed, arguments...)
+
+	return RunAsRoot("env", prefixed...)
+}
+
 func Output(name string, arguments ...string) (string, error) {
 	output, err := exec.Command(name, arguments...).Output()
 

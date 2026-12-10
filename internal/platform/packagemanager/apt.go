@@ -10,9 +10,12 @@ import (
 )
 
 const (
-	keyringDirectory = "/etc/apt/keyrings"
-	sourcesDirectory = "/etc/apt/sources.list.d"
+	keyringDirectory  = "/etc/apt/keyrings"
+	sourcesDirectory  = "/etc/apt/sources.list.d"
+	lockTimeoutOption = "DPkg::Lock::Timeout=60"
 )
+
+var aptEnvironment = []string{"DEBIAN_FRONTEND=noninteractive"}
 
 type Downloader interface {
 	Download(url string) ([]byte, error)
@@ -41,7 +44,7 @@ func (*Apt) Name() string {
 }
 
 func (*Apt) Install(packages ...string) error {
-	return command.RunAsRoot("apt-get", append([]string{"install", "-y"}, packages...)...)
+	return aptGet(append([]string{"install", "-y"}, packages...)...)
 }
 
 func (*Apt) IsInstalled(packageName string) bool {
@@ -53,6 +56,10 @@ func (*Apt) IsInstalled(packageName string) bool {
 	fields := strings.Fields(output)
 
 	return len(fields) == 3 && fields[2] == "installed"
+}
+
+func (*Apt) Update() error {
+	return aptGet("update")
 }
 
 func (apt *Apt) AddRepository(repository Repository) error {
@@ -79,10 +86,15 @@ func (apt *Apt) AddRepository(repository Repository) error {
 		return fmt.Errorf("write repository line: %w", err)
 	}
 
-	err = command.RunAsRoot("apt-get", "update")
-	if err != nil {
+	if err := apt.Update(); err != nil {
 		return fmt.Errorf("update package list: %w", err)
 	}
 
 	return nil
+}
+
+func aptGet(arguments ...string) error {
+	options := []string{"-o", lockTimeoutOption}
+
+	return command.RunAsRootWithEnvironment(aptEnvironment, "apt-get", append(options, arguments...)...)
 }
