@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"gitlab.com/danie1net0/dev-hosts/internal/platform/download"
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/httpclient"
 	"gitlab.com/danie1net0/dev-hosts/internal/platform/packagemanager"
 	"gitlab.com/danie1net0/dev-hosts/internal/platform/system"
 	"gitlab.com/danie1net0/dev-hosts/internal/setup"
@@ -60,7 +60,7 @@ func Execute() {
 		os.Exit(1)
 	}
 
-	dependencies := buildDependencies(paths, download.NewClient(timeoutDownload))
+	dependencies := buildDependencies(paths, httpclient.New(timeoutDownload))
 
 	os.Exit(run(dependencies, os.Args[1:], console))
 }
@@ -81,7 +81,7 @@ func run(dependencies commandDependencies, arguments []string, console *console)
 	return 0
 }
 
-func buildDependencies(paths globalPaths, client *download.Client) commandDependencies {
+func buildDependencies(paths globalPaths, client *httpclient.Client) commandDependencies {
 	return commandDependencies{
 		detect: system.Detect,
 		newServices: func(operatingSystem *system.OperatingSystem) (setup.Services, error) {
@@ -99,7 +99,7 @@ func buildDependencies(paths globalPaths, client *download.Client) commandDepend
 	}
 }
 
-func buildDarwinServices(paths globalPaths, client *download.Client) (setup.Services, error) {
+func buildDarwinServices(paths globalPaths, client *httpclient.Client) (setup.Services, error) {
 	brew := packagemanager.NewBrew()
 
 	dnsmasqDarwin, err := dnsmasq.NewDarwin(brew)
@@ -119,7 +119,7 @@ func buildDarwinServices(paths globalPaths, client *download.Client) (setup.Serv
 	}, nil
 }
 
-func buildDebianServices(paths globalPaths, client *download.Client) (setup.Services, error) {
+func buildDebianServices(paths globalPaths, client *httpclient.Client) (setup.Services, error) {
 	apt := packagemanager.NewApt(client)
 	systemd := system.NewSystemd()
 

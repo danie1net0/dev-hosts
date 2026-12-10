@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"gitlab.com/danie1net0/dev-hosts/internal/platform/command/commandtest"
-	"gitlab.com/danie1net0/dev-hosts/internal/platform/download"
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/httpclient"
 	"gitlab.com/danie1net0/dev-hosts/internal/platform/system"
 	"gitlab.com/danie1net0/dev-hosts/internal/setup"
 	"gitlab.com/danie1net0/dev-hosts/internal/tool/composer"
@@ -179,7 +179,7 @@ func TestBuildPaths(test *testing.T) {
 
 var (
 	testPaths  = globalPaths{homeDirectory: "/home/me", sitesDirectory: "/home/me/.config/devhosts/sites"}
-	testClient = download.NewClient(time.Second)
+	testClient = httpclient.New(time.Second)
 )
 
 func TestBuildDependencies(test *testing.T) {

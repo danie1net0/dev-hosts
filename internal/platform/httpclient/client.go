@@ -1,4 +1,4 @@
-package download
+package httpclient
 
 import (
 	"fmt"
@@ -11,7 +11,7 @@ type Client struct {
 	httpClient *http.Client
 }
 
-func NewClient(timeout time.Duration) *Client {
+func New(timeout time.Duration) *Client {
 	return &Client{
 		httpClient: &http.Client{Timeout: timeout},
 	}
@@ -34,4 +34,22 @@ func (client *Client) Download(url string) ([]byte, error) {
 	}
 
 	return body, nil
+}
+
+func (client *Client) Exists(url string) (bool, error) {
+	response, err := client.httpClient.Head(url)
+	if err != nil {
+		return false, fmt.Errorf("check existence of %s: %w", url, err)
+	}
+	defer response.Body.Close()
+
+	if response.StatusCode == http.StatusOK {
+		return true, nil
+	}
+
+	if response.StatusCode == http.StatusNotFound {
+		return false, nil
+	}
+
+	return false, fmt.Errorf("check existence of %s with status %s", url, response.Status)
 }
