@@ -7,7 +7,7 @@ LINUX_ARCHITECTURE ?= arm64
 LINUX_BINARY := $(BIN_DIRECTORY)/$(BINARY)-linux-$(LINUX_ARCHITECTURE)
 MACHINES ?= debian fedora arch ubuntu
 
-.PHONY: run build linux run-linux install test vet lint fmt check clean
+.PHONY: run build linux run-linux install test vet lint fmt fmt-check check clean
 
 run:
 	go run $(PACKAGE) $(ARGS)
@@ -30,7 +30,8 @@ install:
 	ln -sf $(BINARY) $(LOCAL_BIN_DIRECTORY)/$(SHORT_BINARY)
 
 test:
-	go test -race -cover ./...
+	go test -race -coverprofile=coverage.out ./...
+	go tool cover -func=coverage.out | tail -n 1
 
 vet:
 	go vet ./...
@@ -41,13 +42,10 @@ lint:
 fmt:
 	golangci-lint fmt ./...
 
-check: vet lint test
-	@unformatted="$$(gofmt -l .)"; \
-	if [ -n "$$unformatted" ]; then \
-		echo "arquivos sem gofmt:"; \
-		echo "$$unformatted"; \
-		exit 1; \
-	fi
+fmt-check:
+	golangci-lint fmt --diff ./...
+
+check: fmt-check lint test
 
 clean:
 	rm -rf $(BIN_DIRECTORY)

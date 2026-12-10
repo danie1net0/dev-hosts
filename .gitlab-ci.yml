@@ -1,0 +1,94 @@
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+stages:
+  - verify
+  - build
+
+variables:
+  GO_IMAGE: golang:1.27.3-trixie
+  GOLANGCI_LINT_IMAGE: golangci/golangci-lint:v2.15.0
+  GOPATH: $CI_PROJECT_DIR/.go
+  GOCACHE: $CI_PROJECT_DIR/.cache/go-build
+  GOLANGCI_LINT_CACHE: $CI_PROJECT_DIR/.cache/golangci-lint
+
+default:
+  interruptible: true
+
+.go-cache:
+  cache:
+    key:
+      files:
+        - go.sum
+    paths:
+      - .go/pkg/mod/
+      - .cache/go-build/
+
+modules:
+  stage: verify
+  image: $GO_IMAGE
+  extends: .go-cache
+  script:
+    - go mod verify
+    - go mod tidy -diff
+
+format:
+  stage: verify
+  image: $GOLANGCI_LINT_IMAGE
+  extends: .go-cache
+  script:
+    - make fmt-check
+
+lint:
+  stage: verify
+  image: $GOLANGCI_LINT_IMAGE
+  cache:
+    - key:
+        files:
+          - go.sum
+      paths:
+        - .go/pkg/mod/
+        - .cache/go-build/
+    - key: golangci-lint
+      paths:
+        - .cache/golangci-lint/
+  script:
+    - make lint
+
+test:
+  stage: verify
+  image: $GO_IMAGE
+  extends: .go-cache
+  variables:
+    TEST_USER: tester
+  script:
+    - useradd --create-home "$TEST_USER"
+    - mkdir -p "$GOPATH" "$GOCACHE"
+    - chown -R "$TEST_USER" "$CI_PROJECT_DIR"
+    - runuser -u "$TEST_USER" -- env HOME="/home/$TEST_USER" make test
+  coverage: '/total:\s+\(statements\)\s+(\d+\.\d+)%/'
+
+build:
+  stage: build
+  image: $GO_IMAGE
+  extends: .go-cache
+  needs: []
+  variables:
+    CGO_ENABLED: "0"
+  parallel:
+    matrix:
+      - GOOS: [linux]
+        GOARCH: [amd64, arm64]
+      - GOOS: [darwin]
+        GOARCH: [amd64, arm64]
+  script:
+    - go build -o "bin/devhosts-$GOOS-$GOARCH" ./cmd/devhosts
+  artifacts:
+    paths:
+      - bin/
+    expire_in: 1 week
