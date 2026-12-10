@@ -58,7 +58,7 @@ func Detect() (*OperatingSystem, error) {
 }
 
 func detectLinux(fileSystem fs.FS) (Family, error) {
-	osRelease, err := ReadOSRelease(fileSystem)
+	osRelease, err := FetchOSRelease(fileSystem)
 	if err != nil {
 		return "", err
 	}
@@ -67,9 +67,7 @@ func detectLinux(fileSystem fs.FS) (Family, error) {
 		return "", errors.New("os-release has no ID")
 	}
 
-	candidates := append([]string{osRelease.ID}, osRelease.IDLike...)
-
-	for _, candidate := range candidates {
+	for _, candidate := range osRelease.Candidates() {
 		if slices.Contains(knownLinuxFamilies, Family(candidate)) {
 			return Family(candidate), nil
 		}

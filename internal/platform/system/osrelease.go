@@ -3,6 +3,7 @@ package system
 import (
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 )
 
@@ -14,16 +15,24 @@ type OSRelease struct {
 	DebianCodename  string
 }
 
-func ReadOSRelease(fileSystem fs.FS) (*OSRelease, error) {
-	osReleaseContent, err := readOSRelease(fileSystem)
+func (osRelease OSRelease) Candidates() []string {
+	return append([]string{osRelease.ID}, osRelease.IDLike...)
+}
+
+func (osRelease OSRelease) ContainsFamily(family string) bool {
+	return slices.Contains(osRelease.Candidates(), family)
+}
+
+func FetchOSRelease(fileSystem fs.FS) (*OSRelease, error) {
+	osReleaseContent, err := loadOSReleaseContent(fileSystem)
 	if err != nil {
 		return nil, err
 	}
 
-	return parseOSRelease(osReleaseContent), nil
+	return buildOSRelease(osReleaseContent), nil
 }
 
-func readOSRelease(fileSystem fs.FS) (string, error) {
+func loadOSReleaseContent(fileSystem fs.FS) (string, error) {
 	osReleaseFileContent, err := fs.ReadFile(fileSystem, "etc/os-release")
 	if err != nil {
 		return "", fmt.Errorf("unable to read os-release: %w", err)
@@ -32,7 +41,7 @@ func readOSRelease(fileSystem fs.FS) (string, error) {
 	return string(osReleaseFileContent), nil
 }
 
-func parseOSRelease(osReleaseContent string) *OSRelease {
+func buildOSRelease(osReleaseContent string) *OSRelease {
 	osReleaseLines := strings.Split(osReleaseContent, "\n")
 	osRelease := &OSRelease{}
 

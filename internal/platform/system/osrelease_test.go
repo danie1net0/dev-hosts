@@ -56,7 +56,7 @@ ID=arch
 BUILD_ID=rolling
 `
 
-func TestReadOSRelease(test *testing.T) {
+func TestFetchOSRelease(test *testing.T) {
 	testCases := []struct {
 		name          string
 		content       string
@@ -134,7 +134,7 @@ func TestReadOSRelease(test *testing.T) {
 
 	for _, testCase := range testCases {
 		test.Run(testCase.name, func(test *testing.T) {
-			osRelease, err := ReadOSRelease(newOSReleaseFileSystem(testCase.content))
+			osRelease, err := FetchOSRelease(newOSReleaseFileSystem(testCase.content))
 			if err != nil {
 				test.Fatalf("error = %v, want nil", err)
 			}
@@ -146,7 +146,7 @@ func TestReadOSRelease(test *testing.T) {
 	}
 
 	test.Run("returns missing file error with context", func(test *testing.T) {
-		osRelease, err := ReadOSRelease(fstest.MapFS{})
+		osRelease, err := FetchOSRelease(fstest.MapFS{})
 
 		if !errors.Is(err, fs.ErrNotExist) {
 			test.Errorf("error = %v, want %v", err, fs.ErrNotExist)
@@ -160,4 +160,57 @@ func TestReadOSRelease(test *testing.T) {
 			test.Errorf("os release = %+v, want nil", osRelease)
 		}
 	})
+}
+
+func TestOSReleaseCandidates(test *testing.T) {
+	testCases := []struct {
+		name      string
+		osRelease OSRelease
+		want      []string
+	}{
+		{name: "puts ID before ID_LIKE entries", osRelease: OSRelease{ID: "pop", IDLike: []string{"ubuntu", "debian"}}, want: []string{"pop", "ubuntu", "debian"}},
+		{name: "returns only ID without ID_LIKE", osRelease: OSRelease{ID: "debian"}, want: []string{"debian"}},
+	}
+
+	for _, testCase := range testCases {
+		test.Run(testCase.name, func(test *testing.T) {
+			if got := testCase.osRelease.Candidates(); !reflect.DeepEqual(got, testCase.want) {
+				test.Errorf("Candidates() = %v, want %v", got, testCase.want)
+			}
+		})
+	}
+
+	test.Run("does not change ID_LIKE backing array", func(test *testing.T) {
+		idLike := make([]string, 2, 3)
+		idLike[0], idLike[1] = "ubuntu", "debian"
+		osRelease := OSRelease{ID: "pop", IDLike: idLike}
+
+		osRelease.Candidates()
+
+		if !reflect.DeepEqual(idLike, []string{"ubuntu", "debian"}) || idLike[:3][2] != "" {
+			test.Errorf("ID_LIKE changed to %v", idLike[:3])
+		}
+	})
+}
+
+func TestOSReleaseContainsFamily(test *testing.T) {
+	testCases := []struct {
+		name      string
+		osRelease OSRelease
+		family    string
+		want      bool
+	}{
+		{name: "matches ID", osRelease: OSRelease{ID: "ubuntu", IDLike: []string{"debian"}}, family: "ubuntu", want: true},
+		{name: "matches ID_LIKE entry", osRelease: OSRelease{ID: "pop", IDLike: []string{"ubuntu", "debian"}}, family: "debian", want: true},
+		{name: "does not match missing family", osRelease: OSRelease{ID: "linuxmint", IDLike: []string{"debian"}}, family: "ubuntu", want: false},
+		{name: "does not match partial name", osRelease: OSRelease{ID: "ubuntu-core"}, family: "ubuntu", want: false},
+	}
+
+	for _, testCase := range testCases {
+		test.Run(testCase.name, func(test *testing.T) {
+			if got := testCase.osRelease.ContainsFamily(testCase.family); got != testCase.want {
+				test.Errorf("ContainsFamily(%q) = %v, want %v", testCase.family, got, testCase.want)
+			}
+		})
+	}
 }
