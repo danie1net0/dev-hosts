@@ -18,6 +18,134 @@ import (
 	"gitlab.com/danie1net0/dev-hosts/internal/tool/frankenphp"
 )
 
+type commandResult struct {
+	output      string
+	errorOutput string
+	err         error
+}
+
+type fakeWebServer struct {
+	installError   error
+	configureError error
+	reloadError    error
+	installCalls   int
+	configureCalls int
+	reloadCalls    int
+}
+
+func (webServer *fakeWebServer) Install() error {
+	webServer.installCalls++
+
+	return webServer.installError
+}
+
+func (webServer *fakeWebServer) Configure() error {
+	webServer.configureCalls++
+
+	return webServer.configureError
+}
+
+func (webServer *fakeWebServer) Reload() error {
+	webServer.reloadCalls++
+
+	return webServer.reloadError
+}
+
+type fakeDNSMasq struct {
+	configureError error
+	calls          int
+}
+
+func (dnsMasq *fakeDNSMasq) Configure() error {
+	dnsMasq.calls++
+
+	return dnsMasq.configureError
+}
+
+type fakeComposer struct {
+	installError error
+	outsidePath  bool
+	calls        int
+}
+
+func (*fakeComposer) BinaryDirectory() string {
+	return "/home/me/.local/bin"
+}
+
+func (composer *fakeComposer) IsInPath() bool {
+	return !composer.outsidePath
+}
+
+func (composer *fakeComposer) Install() error {
+	composer.calls++
+
+	return composer.installError
+}
+
+func executeCommand(dependencies commandDependencies, arguments ...string) commandResult {
+	var output bytes.Buffer
+	var errorOutput bytes.Buffer
+
+	command := newRootCommand(dependencies)
+	command.SetOut(&output)
+	command.SetErr(&errorOutput)
+	command.SetArgs(arguments)
+
+	err := command.Execute()
+
+	return commandResult{
+		output:      output.String(),
+		errorOutput: errorOutput.String(),
+		err:         err,
+	}
+}
+
+func fakeServices() setup.Services {
+	return setup.Services{
+		WebServer: &fakeWebServer{},
+		DNSMasq:   &fakeDNSMasq{},
+		Composer:  &fakeComposer{},
+	}
+}
+
+func dependenciesWith(operatingSystem *system.OperatingSystem, services setup.Services) commandDependencies {
+	return commandDependencies{
+		detect: func() (*system.OperatingSystem, error) {
+			return operatingSystem, nil
+		},
+		newServices: func(*system.OperatingSystem) (setup.Services, error) {
+			return services, nil
+		},
+	}
+}
+
+func debianOperatingSystem() *system.OperatingSystem {
+	return system.NewOperatingSystem(system.Debian)
+}
+
+func unusedDependencies(test *testing.T) commandDependencies {
+	return commandDependencies{
+		detect: func() (*system.OperatingSystem, error) {
+			test.Error("detect called, want not called")
+
+			return nil, nil
+		},
+		newServices: func(*system.OperatingSystem) (setup.Services, error) {
+			test.Error("newServices called, want not called")
+
+			return setup.Services{}, nil
+		},
+	}
+}
+
+func errorMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+
+	return err.Error()
+}
+
 func TestRootCommand(test *testing.T) {
 	test.Run("shows help without detecting operating system", func(test *testing.T) {
 		result := executeCommand(unusedDependencies(test))
