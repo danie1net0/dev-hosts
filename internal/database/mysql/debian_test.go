@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"errors"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
@@ -31,6 +32,7 @@ const (
 	alterRootCall         = "-u root -e " + passwordlessRootStatement
 	verifyRootAccessCall  = "-u root -e SELECT 1;"
 	mySQLAdminPingCall    = "ping --silent"
+	loopbackConfig        = "[mysqld]\nbind-address=127.0.0.1\nmysqlx-bind-address=127.0.0.1\n"
 	unsupportedSystemText = "mysql is not supported on this system. you can install mariadb instead"
 )
 
@@ -69,14 +71,21 @@ func (apt *fakeApt) Update() error {
 }
 
 type fakeSystemd struct {
-	enableError error
-	calls       []string
+	enableError  error
+	restartError error
+	calls        []string
 }
 
 func (systemd *fakeSystemd) EnableService(service string) error {
 	systemd.calls = append(systemd.calls, "enable: "+service)
 
 	return systemd.enableError
+}
+
+func (systemd *fakeSystemd) RestartService(service string) error {
+	systemd.calls = append(systemd.calls, "restart: "+service)
+
+	return systemd.restartError
 }
 
 type fakeHTTPClient struct {
@@ -468,6 +477,35 @@ func TestDebianEnableMySQL(test *testing.T) {
 	})
 }
 
+func TestDebianRestartMySQL(test *testing.T) {
+	test.Run("restarts mysql service", func(test *testing.T) {
+		systemd := &fakeSystemd{}
+
+		err := (&Debian{systemd: systemd}).restartMySQL()
+		if err != nil {
+			test.Fatalf("unexpected error: %v", err)
+		}
+
+		if want := []string{"restart: mysql"}; !reflect.DeepEqual(systemd.calls, want) {
+			test.Errorf("systemd calls = %q, want %q", systemd.calls, want)
+		}
+	})
+
+	test.Run("returns restart error with context", func(test *testing.T) {
+		restartError := errors.New("exit status 1")
+
+		err := (&Debian{systemd: &fakeSystemd{restartError: restartError}}).restartMySQL()
+
+		if !errors.Is(err, restartError) {
+			test.Errorf("error = %v, want %v", err, restartError)
+		}
+
+		if wantErrorMessage := "restart mysql server: exit status 1"; errorMessage(err) != wantErrorMessage {
+			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
+		}
+	})
+}
+
 func TestAllowPasswordlessRoot(test *testing.T) {
 	test.Run("sets empty root password as root", func(test *testing.T) {
 		sudoLogPath := commandtest.InstallPassthroughSudo(test)
@@ -528,9 +566,10 @@ func TestVerifyRootAccess(test *testing.T) {
 }
 
 func TestDebianInstall(test *testing.T) {
-	test.Run("enables, waits and configures root when mysql is installed", func(test *testing.T) {
+	test.Run("restricts to loopback, restarts, waits and configures root when mysql is installed", func(test *testing.T) {
 		commandtest.InstallFakeCommand(test, "apt-cache", 0)
 		commandtest.InstallPassthroughSudo(test)
+		teeLogPath, captureDirectory := commandtest.InstallFakeTee(test, "")
 		mySQLAdminLogPath := commandtest.InstallFakeCommand(test, "mysqladmin", 0)
 		mySQLLogPath := commandtest.InstallFakeCommand(test, "mysql", 0)
 		apt := &fakeApt{installed: map[string]bool{"mysql-server": true}}
@@ -541,7 +580,15 @@ func TestDebianInstall(test *testing.T) {
 			test.Fatalf("unexpected error: %v", err)
 		}
 
-		if want := []string{"enable: mysql"}; !reflect.DeepEqual(systemd.calls, want) {
+		if got, want := commandtest.ReadCalls(test, teeLogPath), []string{customMySQLConfigPath}; !reflect.DeepEqual(got, want) {
+			test.Errorf("tee calls = %q, want %q", got, want)
+		}
+
+		if got := commandtest.ReadCaptured(test, captureDirectory, filepath.Base(customMySQLConfigPath)); got != loopbackConfig {
+			test.Errorf("written config = %q, want %q", got, loopbackConfig)
+		}
+
+		if want := []string{"enable: mysql", "restart: mysql"}; !reflect.DeepEqual(systemd.calls, want) {
 			test.Errorf("systemd calls = %q, want %q", systemd.calls, want)
 		}
 
@@ -554,8 +601,9 @@ func TestDebianInstall(test *testing.T) {
 		}
 	})
 
-	test.Run("stops before enabling when installation fails", func(test *testing.T) {
+	test.Run("stops before writing config when installation fails", func(test *testing.T) {
 		commandtest.InstallPassthroughSudo(test)
+		teeLogPath, _ := commandtest.InstallFakeTee(test, "")
 		mySQLAdminLogPath := commandtest.InstallFakeCommand(test, "mysqladmin", 0)
 		mySQLLogPath := commandtest.InstallFakeCommand(test, "mysql", 0)
 		systemd := &fakeSystemd{}
@@ -571,12 +619,36 @@ func TestDebianInstall(test *testing.T) {
 			test.Errorf("systemd calls = %q, want none", systemd.calls)
 		}
 
+		commandtest.AssertNoCalls(test, teeLogPath)
 		commandtest.AssertNoCalls(test, mySQLAdminLogPath)
 		commandtest.AssertNoCalls(test, mySQLLogPath)
 	})
 
-	test.Run("stops before waiting when enable fails", func(test *testing.T) {
+	test.Run("stops before enabling when config write fails", func(test *testing.T) {
 		commandtest.InstallPassthroughSudo(test)
+		commandtest.InstallFakeTee(test, customMySQLConfigPath)
+		mySQLAdminLogPath := commandtest.InstallFakeCommand(test, "mysqladmin", 0)
+		mySQLLogPath := commandtest.InstallFakeCommand(test, "mysql", 0)
+		apt := &fakeApt{installed: map[string]bool{"mysql-server": true}}
+		systemd := &fakeSystemd{}
+
+		err := newUbuntuDebian(apt, systemd, &fakeHTTPClient{}).Install()
+
+		if wantErrorMessage := "write mysql bind config: exit status 1"; errorMessage(err) != wantErrorMessage {
+			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
+		}
+
+		if len(systemd.calls) != 0 {
+			test.Errorf("systemd calls = %q, want none", systemd.calls)
+		}
+
+		commandtest.AssertNoCalls(test, mySQLAdminLogPath)
+		commandtest.AssertNoCalls(test, mySQLLogPath)
+	})
+
+	test.Run("stops before restarting when enable fails", func(test *testing.T) {
+		commandtest.InstallPassthroughSudo(test)
+		commandtest.InstallFakeTee(test, "")
 		mySQLAdminLogPath := commandtest.InstallFakeCommand(test, "mysqladmin", 0)
 		mySQLLogPath := commandtest.InstallFakeCommand(test, "mysql", 0)
 		apt := &fakeApt{installed: map[string]bool{"mysql-server": true}}
@@ -588,12 +660,35 @@ func TestDebianInstall(test *testing.T) {
 			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
 		}
 
+		if want := []string{"enable: mysql"}; !reflect.DeepEqual(systemd.calls, want) {
+			test.Errorf("systemd calls = %q, want %q", systemd.calls, want)
+		}
+
+		commandtest.AssertNoCalls(test, mySQLAdminLogPath)
+		commandtest.AssertNoCalls(test, mySQLLogPath)
+	})
+
+	test.Run("stops before waiting when restart fails", func(test *testing.T) {
+		commandtest.InstallPassthroughSudo(test)
+		commandtest.InstallFakeTee(test, "")
+		mySQLAdminLogPath := commandtest.InstallFakeCommand(test, "mysqladmin", 0)
+		mySQLLogPath := commandtest.InstallFakeCommand(test, "mysql", 0)
+		apt := &fakeApt{installed: map[string]bool{"mysql-server": true}}
+		systemd := &fakeSystemd{restartError: errors.New("exit status 1")}
+
+		err := newUbuntuDebian(apt, systemd, &fakeHTTPClient{}).Install()
+
+		if wantErrorMessage := "restart mysql server: exit status 1"; errorMessage(err) != wantErrorMessage {
+			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
+		}
+
 		commandtest.AssertNoCalls(test, mySQLAdminLogPath)
 		commandtest.AssertNoCalls(test, mySQLLogPath)
 	})
 
 	test.Run("stops before verifying access when root configuration fails", func(test *testing.T) {
 		commandtest.InstallPassthroughSudo(test)
+		commandtest.InstallFakeTee(test, "")
 		commandtest.InstallFakeCommand(test, "mysqladmin", 0)
 		mySQLLogPath := commandtest.InstallFakeCommandFailingOn(test, "mysql", alterRootCall)
 		apt := &fakeApt{installed: map[string]bool{"mysql-server": true}}

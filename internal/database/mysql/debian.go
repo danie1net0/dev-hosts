@@ -7,6 +7,7 @@ import (
 	"runtime"
 
 	"gitlab.com/danie1net0/dev-hosts/internal/platform/command"
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/configfile"
 	"gitlab.com/danie1net0/dev-hosts/internal/platform/packagemanager"
 	"gitlab.com/danie1net0/dev-hosts/internal/platform/system"
 )
@@ -16,6 +17,7 @@ const (
 	ubuntu                    = "ubuntu"
 	packageName               = "mysql-server"
 	repositoryKeyURL          = "https://repo.mysql.com/RPM-GPG-KEY-mysql-2023"
+	customMySQLConfigPath     = "/etc/mysql/conf.d/devhosts.cnf"
 	passwordlessRootStatement = "ALTER USER 'root'@'localhost' IDENTIFIED WITH caching_sha2_password BY '';"
 )
 
@@ -28,6 +30,7 @@ type Apt interface {
 
 type Systemd interface {
 	EnableService(service string) error
+	RestartService(service string) error
 }
 
 type HTTPClient interface {
@@ -71,7 +74,9 @@ func NewDebian(osRelease *system.OSRelease, apt Apt, systemd Systemd, httpClient
 func (debian *Debian) Install() error {
 	steps := []func() error{
 		debian.installMySQLWhenMissing,
+		restrictToLoopback,
 		debian.enableMySQL,
+		debian.restartMySQL,
 		checkMySQLResponds,
 		allowPasswordlessRoot,
 		verifyRootAccess,
@@ -161,6 +166,14 @@ func (debian *Debian) enableMySQL() error {
 	return nil
 }
 
+func (debian *Debian) restartMySQL() error {
+	if err := debian.systemd.RestartService("mysql"); err != nil {
+		return fmt.Errorf("restart mysql server: %w", err)
+	}
+
+	return nil
+}
+
 func (debian *Debian) addRepository() error {
 	mySQLRepository := packagemanager.Repository{
 		Name:      "mysql-devhosts",
@@ -173,6 +186,20 @@ func (debian *Debian) addRepository() error {
 	err := debian.apt.AddRepository(mySQLRepository)
 	if err != nil {
 		return fmt.Errorf("add mysql repository: %w", err)
+	}
+
+	return nil
+}
+
+func restrictToLoopback() error {
+	loopbackLines := []string{
+		"[mysqld]",
+		"bind-address=" + localhostBindAddress,
+		"mysqlx-bind-address=" + localhostBindAddress,
+	}
+
+	if err := configfile.WriteAsRoot(customMySQLConfigPath, loopbackLines); err != nil {
+		return fmt.Errorf("write mysql bind config: %w", err)
 	}
 
 	return nil

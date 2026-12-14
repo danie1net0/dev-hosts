@@ -12,9 +12,10 @@ import (
 )
 
 const (
-	mysqlVersion      = "mysql-8.4-lts"
-	readinessAttempts = 30
-	readinessInterval = time.Second
+	mysqlVersion         = "mysql-8.4-lts"
+	localhostBindAddress = "127.0.0.1"
+	readinessAttempts    = 30
+	readinessInterval    = time.Second
 )
 
 type Installer interface {
