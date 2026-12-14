@@ -259,21 +259,11 @@ func TestDebianInstallMySQLWhenMissing(test *testing.T) {
 		wantErrorMessage string
 	}{
 		{
-			name:          "installs from external repository when available",
-			apt:           &fakeApt{},
-			client:        &fakeHTTPClient{exists: true},
-			madisonOutput: madisonOutput,
-			wantCalls:     []string{mariaDBInstalledCall, mySQLInstalledCall, updateCall, addRepositoryCall, installCall},
-			wantURLs:      []string{ubuntuPackagesURL},
-			wantMadison:   true,
-		},
-		{
-			name:        "installs from external repository when distro has no mysql",
-			apt:         &fakeApt{},
-			client:      &fakeHTTPClient{exists: true},
-			wantCalls:   []string{mariaDBInstalledCall, mySQLInstalledCall, updateCall, addRepositoryCall, installCall},
-			wantURLs:    []string{ubuntuPackagesURL},
-			wantMadison: true,
+			name:      "adds external repository before updating package list",
+			apt:       &fakeApt{},
+			client:    &fakeHTTPClient{exists: true},
+			wantCalls: []string{mariaDBInstalledCall, mySQLInstalledCall, addRepositoryCall, installCall},
+			wantURLs:  []string{ubuntuPackagesURL},
 		},
 		{
 			name:          "installs from distro without adding repository when external is unavailable",
@@ -308,45 +298,55 @@ func TestDebianInstallMySQLWhenMissing(test *testing.T) {
 			wantErrorMessage: unsupportedSystemText,
 		},
 		{
-			name:             "returns update error with context before checking sources",
+			name:             "returns external repository error unchanged before touching apt",
+			apt:              &fakeApt{},
+			client:           &fakeHTTPClient{existsError: existsError},
+			madisonOutput:    madisonOutput,
+			wantCalls:        []string{mariaDBInstalledCall, mySQLInstalledCall},
+			wantURLs:         []string{ubuntuPackagesURL},
+			wantError:        existsError,
+			wantErrorMessage: "head failed",
+		},
+		{
+			name:             "returns update error with context before checking distro",
 			apt:              &fakeApt{updateError: updateError},
-			client:           &fakeHTTPClient{exists: true},
+			client:           &fakeHTTPClient{},
+			madisonOutput:    madisonOutput,
 			wantCalls:        []string{mariaDBInstalledCall, mySQLInstalledCall, updateCall},
+			wantURLs:         []string{ubuntuPackagesURL},
 			wantError:        updateError,
 			wantErrorMessage: "update package list: update failed",
 		},
 		{
-			name:             "returns apt cache error with context before checking external repository",
+			name:             "returns apt cache error with context",
 			apt:              &fakeApt{},
-			client:           &fakeHTTPClient{exists: true},
+			client:           &fakeHTTPClient{},
 			madisonExitCode:  1,
-			wantCalls:        []string{mariaDBInstalledCall, mySQLInstalledCall, updateCall},
-			wantMadison:      true,
-			wantErrorMessage: "verify mysql apt availability: exit status 1",
-		},
-		{
-			name:             "returns external repository error unchanged",
-			apt:              &fakeApt{},
-			client:           &fakeHTTPClient{existsError: existsError},
-			madisonOutput:    madisonOutput,
 			wantCalls:        []string{mariaDBInstalledCall, mySQLInstalledCall, updateCall},
 			wantURLs:         []string{ubuntuPackagesURL},
 			wantMadison:      true,
-			wantError:        existsError,
-			wantErrorMessage: "head failed",
+			wantErrorMessage: "verify mysql apt availability: exit status 1",
 		},
 		{
 			name:             "returns repository error with context without installing",
 			apt:              &fakeApt{addRepositoryError: addRepositoryError},
 			client:           &fakeHTTPClient{exists: true},
-			wantCalls:        []string{mariaDBInstalledCall, mySQLInstalledCall, updateCall, addRepositoryCall},
+			wantCalls:        []string{mariaDBInstalledCall, mySQLInstalledCall, addRepositoryCall},
 			wantURLs:         []string{ubuntuPackagesURL},
-			wantMadison:      true,
 			wantError:        addRepositoryError,
 			wantErrorMessage: "add mysql repository: repository failed",
 		},
 		{
-			name:             "returns install error with context",
+			name:             "returns install error with context from external repository",
+			apt:              &fakeApt{installError: installError},
+			client:           &fakeHTTPClient{exists: true},
+			wantCalls:        []string{mariaDBInstalledCall, mySQLInstalledCall, addRepositoryCall, installCall},
+			wantURLs:         []string{ubuntuPackagesURL},
+			wantError:        installError,
+			wantErrorMessage: "install mysql server: install failed",
+		},
+		{
+			name:             "returns install error with context from distro",
 			apt:              &fakeApt{installError: installError},
 			client:           &fakeHTTPClient{},
 			madisonOutput:    madisonOutput,
@@ -362,7 +362,7 @@ func TestDebianInstallMySQLWhenMissing(test *testing.T) {
 		test.Run(testCase.name, func(test *testing.T) {
 			madisonLogPath := commandtest.InstallFakeCommandWithOutput(test, "apt-cache", testCase.madisonOutput, testCase.madisonExitCode)
 
-			err := newUbuntuDebian(testCase.apt, &fakeSystemd{}, testCase.client).installMySQLWhenMissing()
+			err := newUbuntuDebian(testCase.apt, &fakeSystemd{}, testCase.client).installWhenMissing()
 
 			if testCase.wantError != nil && !errors.Is(err, testCase.wantError) {
 				test.Errorf("error = %v, want %v", err, testCase.wantError)
@@ -404,7 +404,7 @@ func TestDebianInstallMySQLWhenMissing(test *testing.T) {
 			httpClient:    &fakeHTTPClient{exists: true},
 		}
 
-		err := debian.installMySQLWhenMissing()
+		err := debian.installWhenMissing()
 		if err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
@@ -435,7 +435,7 @@ func TestDebianInstallMySQLWhenMissing(test *testing.T) {
 			httpClient:    client,
 		}
 
-		err := debian.installMySQLWhenMissing()
+		err := debian.installWhenMissing()
 
 		if errorMessage(err) != unsupportedSystemText {
 			test.Errorf("error = %q, want %q", errorMessage(err), unsupportedSystemText)

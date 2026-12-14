@@ -16,7 +16,7 @@ const (
 	debian                    = "debian"
 	ubuntu                    = "ubuntu"
 	packageName               = "mysql-server"
-	repositoryKeyURL          = "https://repo.mysql.com/RPM-GPG-KEY-mysql-2023"
+	repositoryKeyURL          = "https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0xBCA43417C3B485DD128EC6D4B7B3B788A8D3785C"
 	customMySQLConfigPath     = "/etc/mysql/conf.d/devhosts.cnf"
 	passwordlessRootStatement = "ALTER USER 'root'@'localhost' IDENTIFIED WITH caching_sha2_password BY '';"
 )
@@ -73,7 +73,7 @@ func NewDebian(osRelease *system.OSRelease, apt Apt, systemd Systemd, httpClient
 
 func (debian *Debian) Install() error {
 	steps := []func() error{
-		debian.installMySQLWhenMissing,
+		debian.installWhenMissing,
 		restrictToLoopback,
 		debian.enableMySQL,
 		debian.restartMySQL,
@@ -91,7 +91,7 @@ func (debian *Debian) Install() error {
 	return nil
 }
 
-func (debian *Debian) installMySQLWhenMissing() error {
+func (debian *Debian) installWhenMissing() error {
 	if debian.apt.IsInstalled("mariadb-server") {
 		return errors.New("mariadb is already installed")
 	}
@@ -100,53 +100,6 @@ func (debian *Debian) installMySQLWhenMissing() error {
 		return nil
 	}
 
-	aptAvailable, err := debian.verifyMySQLAptAvailable()
-	if err != nil {
-		return err
-	}
-
-	externalRepositoryAvailable, err := debian.verifyMySQLExternalRepositoryAvailable()
-	if err != nil {
-		return err
-	}
-
-	if !externalRepositoryAvailable && !aptAvailable {
-		return errors.New("mysql is not supported on this system. you can install mariadb instead")
-	}
-
-	if err := debian.addRepositoryWhenAvailable(externalRepositoryAvailable); err != nil {
-		return err
-	}
-
-	if err := debian.apt.Install(packageName); err != nil {
-		return fmt.Errorf("install mysql server: %w", err)
-	}
-
-	return nil
-}
-
-func (debian *Debian) addRepositoryWhenAvailable(externalRepositoryAvailable bool) error {
-	if !externalRepositoryAvailable {
-		return nil
-	}
-
-	return debian.addRepository()
-}
-
-func (debian *Debian) verifyMySQLAptAvailable() (bool, error) {
-	if err := debian.apt.Update(); err != nil {
-		return false, fmt.Errorf("update package list: %w", err)
-	}
-
-	output, err := command.Output("apt-cache", "madison", packageName)
-	if err != nil {
-		return false, fmt.Errorf("verify mysql apt availability: %w", err)
-	}
-
-	return output != "", nil
-}
-
-func (debian *Debian) verifyMySQLExternalRepositoryAvailable() (bool, error) {
 	repositoryPackagesURL := fmt.Sprintf(
 		"%s/dists/%s/%s/binary-%s/Packages.gz",
 		debian.repositoryURL,
@@ -155,7 +108,49 @@ func (debian *Debian) verifyMySQLExternalRepositoryAvailable() (bool, error) {
 		debian.architecture,
 	)
 
-	return debian.httpClient.Exists(repositoryPackagesURL)
+	externalRepositoryAvailable, err := debian.httpClient.Exists(repositoryPackagesURL)
+	if err != nil {
+		return err
+	}
+
+	if externalRepositoryAvailable {
+		return debian.installFromExternalRepository()
+	}
+
+	return debian.installFromDistributionRepository()
+}
+
+func (debian *Debian) installFromExternalRepository() error {
+	if err := debian.addRepository(); err != nil {
+		return err
+	}
+
+	return debian.install()
+}
+
+func (debian *Debian) installFromDistributionRepository() error {
+	if err := debian.apt.Update(); err != nil {
+		return fmt.Errorf("update package list: %w", err)
+	}
+
+	distributionRepositoryAvailable, err := command.Output("apt-cache", "madison", packageName)
+	if err != nil {
+		return fmt.Errorf("verify mysql apt availability: %w", err)
+	}
+
+	if distributionRepositoryAvailable == "" {
+		return errors.New("mysql is not supported on this system. you can install mariadb instead")
+	}
+
+	return debian.install()
+}
+
+func (debian *Debian) install() error {
+	if err := debian.apt.Install(packageName); err != nil {
+		return fmt.Errorf("install mysql server: %w", err)
+	}
+
+	return nil
 }
 
 func (debian *Debian) enableMySQL() error {
