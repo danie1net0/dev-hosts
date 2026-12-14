@@ -86,7 +86,7 @@ func executeCommand(dependencies commandDependencies, arguments ...string) comma
 	var output bytes.Buffer
 	var errorOutput bytes.Buffer
 
-	command := newRootCommand(dependencies)
+	command := newRootCommand(dependencies, testEnvironment)
 	command.SetOut(&output)
 	command.SetErr(&errorOutput)
 	command.SetArgs(arguments)
@@ -120,7 +120,7 @@ func dependenciesWith(operatingSystem *system.OperatingSystem, services setup.Se
 }
 
 func debianOperatingSystem() *system.OperatingSystem {
-	return system.NewOperatingSystem(system.Debian)
+	return system.NewOperatingSystem(system.Debian, nil)
 }
 
 func unusedDependencies(test *testing.T) commandDependencies {
@@ -184,12 +184,12 @@ func TestRun(test *testing.T) {
 	test.Run("returns zero and uses given dependencies when command succeeds", func(test *testing.T) {
 		webServer := &fakeWebServer{}
 		dnsMasq := &fakeDNSMasq{}
-		operatingSystem := system.NewOperatingSystem(system.Darwin)
+		operatingSystem := system.NewOperatingSystem(system.Darwin, nil)
 		services := setup.Services{WebServer: webServer, DNSMasq: dnsMasq, Composer: &fakeComposer{}}
 
 		console, output, errorOutput := bufferedConsole()
 
-		exitCode := run(dependenciesWith(operatingSystem, services), []string{"install"}, console)
+		exitCode := run(dependenciesWith(operatingSystem, services), testEnvironment, []string{"install"}, console)
 
 		if exitCode != 0 {
 			test.Errorf("exit code = %d, want 0", exitCode)
@@ -224,7 +224,7 @@ func TestRun(test *testing.T) {
 
 		console, _, errorOutput := bufferedConsole()
 
-		exitCode := run(dependencies, []string{"install"}, console)
+		exitCode := run(dependencies, testEnvironment, []string{"install"}, console)
 
 		if exitCode != 1 {
 			test.Errorf("exit code = %d, want 1", exitCode)
@@ -239,7 +239,7 @@ func TestRun(test *testing.T) {
 		services := setup.Services{WebServer: &fakeWebServer{installError: errors.New("download failed")}, DNSMasq: &fakeDNSMasq{}, Composer: &fakeComposer{}}
 		console, _, errorOutput := bufferedConsole()
 
-		run(dependenciesWith(debianOperatingSystem(), services), []string{"install"}, console)
+		run(dependenciesWith(debianOperatingSystem(), services), testEnvironment, []string{"install"}, console)
 
 		if want := "Error: install frankenphp: download failed\n"; errorOutput.String() != want {
 			test.Errorf("error output = %q, want %q", errorOutput.String(), want)
@@ -249,7 +249,7 @@ func TestRun(test *testing.T) {
 	test.Run("returns one and prints error for unknown command", func(test *testing.T) {
 		console, output, errorOutput := bufferedConsole()
 
-		exitCode := run(unusedDependencies(test), []string{"publish"}, console)
+		exitCode := run(unusedDependencies(test), testEnvironment, []string{"publish"}, console)
 
 		if exitCode != 1 {
 			test.Errorf("exit code = %d, want 1", exitCode)
@@ -267,7 +267,7 @@ func TestRun(test *testing.T) {
 	test.Run("writes help to console output", func(test *testing.T) {
 		console, output, _ := bufferedConsole()
 
-		run(unusedDependencies(test), []string{"--help"}, console)
+		run(unusedDependencies(test), testEnvironment, []string{"--help"}, console)
 
 		if !strings.Contains(output.String(), "devhosts publishes the apps") {
 			test.Errorf("output = %q, want root help", output.String())
@@ -306,21 +306,20 @@ func TestBuildPaths(test *testing.T) {
 }
 
 var (
-	testPaths  = globalPaths{homeDirectory: "/home/me", sitesDirectory: "/home/me/.config/devhosts/sites"}
-	testClient = httpclient.New(time.Second)
+	testPaths       = globalPaths{homeDirectory: "/home/me", sitesDirectory: "/home/me/.config/devhosts/sites"}
+	testClient      = httpclient.New(time.Second)
+	testEnvironment = environment{paths: testPaths, httpClient: testClient}
 )
 
 func TestBuildDependencies(test *testing.T) {
 	test.Run("keeps given paths", func(test *testing.T) {
-		paths := testPaths
-
-		if got := buildDependencies(paths, testClient).paths; got != paths {
-			test.Errorf("paths = %+v, want %+v", got, paths)
+		if got := buildDependencies(testEnvironment).paths; got != testPaths {
+			test.Errorf("paths = %+v, want %+v", got, testPaths)
 		}
 	})
 
 	test.Run("detects operating system with system detect", func(test *testing.T) {
-		dependencies := buildDependencies(testPaths, testClient)
+		dependencies := buildDependencies(testEnvironment)
 
 		got := reflect.ValueOf(dependencies.detect).Pointer()
 		want := reflect.ValueOf(system.Detect).Pointer()
@@ -331,9 +330,9 @@ func TestBuildDependencies(test *testing.T) {
 
 	test.Run("creates darwin services on macos", func(test *testing.T) {
 		commandtest.InstallFakeCommandWithOutput(test, "brew", "/opt/homebrew\n", 0)
-		operatingSystem := system.NewOperatingSystem(system.Darwin)
+		operatingSystem := system.NewOperatingSystem(system.Darwin, nil)
 
-		services, err := buildDependencies(testPaths, testClient).newServices(operatingSystem)
+		services, err := buildDependencies(testEnvironment).newServices(operatingSystem)
 
 		if err != nil {
 			test.Fatalf("error = %v, want nil", err)
@@ -357,9 +356,9 @@ func TestBuildDependencies(test *testing.T) {
 
 	test.Run("returns brew prefix error without services on macos", func(test *testing.T) {
 		commandtest.InstallFakeCommand(test, "brew", 1)
-		operatingSystem := system.NewOperatingSystem(system.Darwin)
+		operatingSystem := system.NewOperatingSystem(system.Darwin, nil)
 
-		services, err := buildDependencies(testPaths, testClient).newServices(operatingSystem)
+		services, err := buildDependencies(testEnvironment).newServices(operatingSystem)
 
 		if services != (setup.Services{}) {
 			test.Errorf("services = %+v, want empty", services)
@@ -371,9 +370,9 @@ func TestBuildDependencies(test *testing.T) {
 	})
 
 	test.Run("creates debian services on debian", func(test *testing.T) {
-		operatingSystem := system.NewOperatingSystem(system.Debian)
+		operatingSystem := system.NewOperatingSystem(system.Debian, nil)
 
-		services, err := buildDependencies(testPaths, testClient).newServices(operatingSystem)
+		services, err := buildDependencies(testEnvironment).newServices(operatingSystem)
 
 		if err != nil {
 			test.Fatalf("error = %v, want nil", err)
@@ -398,9 +397,9 @@ func TestBuildDependencies(test *testing.T) {
 	unsupportedFamilies := []system.Family{system.Arch, system.Fedora}
 	for _, family := range unsupportedFamilies {
 		test.Run("returns error for unsupported "+string(family), func(test *testing.T) {
-			operatingSystem := system.NewOperatingSystem(family)
+			operatingSystem := system.NewOperatingSystem(family, nil)
 
-			services, err := buildDependencies(testPaths, testClient).newServices(operatingSystem)
+			services, err := buildDependencies(testEnvironment).newServices(operatingSystem)
 
 			if services != (setup.Services{}) {
 				test.Errorf("services = %+v, want empty", services)

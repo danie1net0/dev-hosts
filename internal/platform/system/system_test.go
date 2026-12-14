@@ -9,10 +9,16 @@ import (
 )
 
 func TestNewOperatingSystem(test *testing.T) {
-	operatingSystem := NewOperatingSystem(Darwin)
+	osRelease := &OSRelease{ID: "debian"}
 
-	if operatingSystem.Family != Darwin {
-		test.Errorf("Family = %q, want %q", operatingSystem.Family, Darwin)
+	operatingSystem := NewOperatingSystem(Debian, osRelease)
+
+	if operatingSystem.Family != Debian {
+		test.Errorf("Family = %q, want %q", operatingSystem.Family, Debian)
+	}
+
+	if operatingSystem.OSRelease != osRelease {
+		test.Errorf("OSRelease = %p, want %p", operatingSystem.OSRelease, osRelease)
 	}
 }
 
@@ -114,10 +120,15 @@ func TestDetectLinux(test *testing.T) {
 
 	for _, testCase := range testCases {
 		test.Run(testCase.name, func(test *testing.T) {
-			family, err := detectLinux(newOSReleaseFileSystem(testCase.content))
+			family, osRelease, err := detectLinux(newOSReleaseFileSystem(testCase.content))
 
 			if family != testCase.wantFamily {
 				test.Errorf("family = %q, want %q", family, testCase.wantFamily)
+			}
+
+			wantOSRelease := testCase.wantErrorMessage == ""
+			if (osRelease != nil) != wantOSRelease {
+				test.Errorf("os-release = %+v, want present %t", osRelease, wantOSRelease)
 			}
 
 			if errorMessage(err) != testCase.wantErrorMessage {
@@ -127,7 +138,7 @@ func TestDetectLinux(test *testing.T) {
 	}
 
 	test.Run("returns read error when os-release is missing", func(test *testing.T) {
-		family, err := detectLinux(fstest.MapFS{})
+		family, osRelease, err := detectLinux(fstest.MapFS{})
 
 		if !errors.Is(err, fs.ErrNotExist) {
 			test.Errorf("error = %v, want %v", err, fs.ErrNotExist)
@@ -135,6 +146,10 @@ func TestDetectLinux(test *testing.T) {
 
 		if family != "" {
 			test.Errorf("family = %q, want empty", family)
+		}
+
+		if osRelease != nil {
+			test.Errorf("os-release = %+v, want nil", osRelease)
 		}
 	})
 }
@@ -150,19 +165,19 @@ func TestDetect(test *testing.T) {
 		{
 			name:                "detects macOS",
 			operatingSystemName: "darwin",
-			wantOperatingSystem: NewOperatingSystem(Darwin),
+			wantOperatingSystem: NewOperatingSystem(Darwin, nil),
 		},
 		{
 			name:                "detects debian",
 			operatingSystemName: "linux",
 			content:             "ID=debian",
-			wantOperatingSystem: NewOperatingSystem(Debian),
+			wantOperatingSystem: NewOperatingSystem(Debian, &OSRelease{ID: "debian"}),
 		},
 		{
 			name:                "detects debian derivative",
 			operatingSystemName: "linux",
-			content:             "ID=ubuntu\nID_LIKE=debian",
-			wantOperatingSystem: NewOperatingSystem(Debian),
+			content:             "ID=ubuntu\nID_LIKE=debian\nVERSION_CODENAME=noble\nUBUNTU_CODENAME=noble",
+			wantOperatingSystem: NewOperatingSystem(Debian, &OSRelease{ID: "ubuntu", IDLike: []string{"debian"}, VersionCodename: "noble", UbuntuCodename: "noble"}),
 		},
 		{
 			name:                "returns error for fedora",

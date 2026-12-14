@@ -26,52 +26,54 @@ var (
 )
 
 type OperatingSystem struct {
-	Family Family
+	Family    Family
+	OSRelease *OSRelease
 }
 
-func NewOperatingSystem(family Family) *OperatingSystem {
+func NewOperatingSystem(family Family, osRelease *OSRelease) *OperatingSystem {
 	return &OperatingSystem{
-		Family: family,
+		Family:    family,
+		OSRelease: osRelease,
 	}
 }
 
 func Detect() (*OperatingSystem, error) {
 	operatingSystemName := currentOperatingSystem
 	if operatingSystemName == "darwin" {
-		return NewOperatingSystem(Darwin), nil
+		return NewOperatingSystem(Darwin, nil), nil
 	}
 
 	if operatingSystemName != "linux" {
 		return nil, fmt.Errorf("%s is not supported yet", operatingSystemName)
 	}
 
-	linuxFamily, err := detectLinux(rootFileSystem)
+	linuxFamily, osRelease, err := detectLinux(rootFileSystem)
 	if err != nil {
 		return nil, err
 	}
 
 	if linuxFamily == Debian {
-		return NewOperatingSystem(Debian), nil
+		return NewOperatingSystem(Debian, osRelease), nil
 	}
 
 	return nil, fmt.Errorf("unsupported linux distribution %q", linuxFamily)
 }
 
-func detectLinux(fileSystem fs.FS) (Family, error) {
+func detectLinux(fileSystem fs.FS) (Family, *OSRelease, error) {
 	osRelease, err := FetchOSRelease(fileSystem)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 
 	if osRelease.ID == "" {
-		return "", errors.New("os-release has no ID")
+		return "", nil, errors.New("os-release has no ID")
 	}
 
 	for _, candidate := range osRelease.Candidates() {
 		if slices.Contains(knownLinuxFamilies, Family(candidate)) {
-			return Family(candidate), nil
+			return Family(candidate), osRelease, nil
 		}
 	}
 
-	return "", fmt.Errorf("unknown linux family %q", osRelease.ID)
+	return "", nil, fmt.Errorf("unknown linux family %q", osRelease.ID)
 }

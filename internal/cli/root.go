@@ -29,7 +29,12 @@ type commandDependencies struct {
 	paths       globalPaths
 }
 
-func newRootCommand(dependencies commandDependencies) *cobra.Command {
+type environment struct {
+	paths      globalPaths
+	httpClient *httpclient.Client
+}
+
+func newRootCommand(dependencies commandDependencies, environment environment) *cobra.Command {
 	rootCommand := &cobra.Command{
 		Use:   "devhosts",
 		Short: "Publish apps on local domains with HTTPS",
@@ -47,6 +52,7 @@ an app, another one removes it.`,
 
 	rootCommand.AddCommand(newInstallCommand(dependencies))
 	rootCommand.AddCommand(newSitesCommand(dependencies))
+	rootCommand.AddCommand(newServicesCommand(environment))
 
 	return rootCommand
 }
@@ -60,13 +66,18 @@ func Execute() {
 		os.Exit(1)
 	}
 
-	dependencies := buildDependencies(paths, httpclient.New(timeoutDownload))
+	environment := environment{
+		paths:      paths,
+		httpClient: httpclient.New(timeoutDownload),
+	}
 
-	os.Exit(run(dependencies, os.Args[1:], console))
+	dependencies := buildDependencies(environment)
+
+	os.Exit(run(dependencies, environment, os.Args[1:], console))
 }
 
-func run(dependencies commandDependencies, arguments []string, console *console) int {
-	command := newRootCommand(dependencies)
+func run(dependencies commandDependencies, environment environment, arguments []string, console *console) int {
+	command := newRootCommand(dependencies, environment)
 	command.SetArgs(arguments)
 	command.SetOut(console.output)
 	command.SetErr(console.errorOutput)
@@ -81,25 +92,25 @@ func run(dependencies commandDependencies, arguments []string, console *console)
 	return 0
 }
 
-func buildDependencies(paths globalPaths, client *httpclient.Client) commandDependencies {
+func buildDependencies(environment environment) commandDependencies {
 	return commandDependencies{
 		detect: system.Detect,
 		newServices: func(operatingSystem *system.OperatingSystem) (setup.Services, error) {
 			if operatingSystem.Family == system.Darwin {
-				return buildDarwinServices(paths, client)
+				return buildDarwinServices(environment)
 			}
 
 			if operatingSystem.Family == system.Debian {
-				return buildDebianServices(paths, client)
+				return buildDebianServices(environment)
 			}
 
 			return setup.Services{}, fmt.Errorf("services are not supported on %s", operatingSystem.Family)
 		},
-		paths: paths,
+		paths: environment.paths,
 	}
 }
 
-func buildDarwinServices(paths globalPaths, client *httpclient.Client) (setup.Services, error) {
+func buildDarwinServices(environment environment) (setup.Services, error) {
 	brew := packagemanager.NewBrew()
 
 	dnsmasqDarwin, err := dnsmasq.NewDarwin(brew)
@@ -107,7 +118,7 @@ func buildDarwinServices(paths globalPaths, client *httpclient.Client) (setup.Se
 		return setup.Services{}, err
 	}
 
-	frankenphpDarwin, err := frankenphp.NewDarwin(brew, paths.sitesDirectory)
+	frankenphpDarwin, err := frankenphp.NewDarwin(brew, environment.paths.sitesDirectory)
 	if err != nil {
 		return setup.Services{}, err
 	}
@@ -115,18 +126,18 @@ func buildDarwinServices(paths globalPaths, client *httpclient.Client) (setup.Se
 	return setup.Services{
 		WebServer: frankenphpDarwin,
 		DNSMasq:   dnsmasqDarwin,
-		Composer:  composer.NewComposer(paths.homeDirectory, client),
+		Composer:  composer.NewComposer(environment.paths.homeDirectory, environment.httpClient),
 	}, nil
 }
 
-func buildDebianServices(paths globalPaths, client *httpclient.Client) (setup.Services, error) {
-	apt := packagemanager.NewApt(client)
+func buildDebianServices(environment environment) (setup.Services, error) {
+	apt := packagemanager.NewApt(environment.httpClient)
 	systemd := system.NewSystemd()
 
 	return setup.Services{
-		WebServer: frankenphp.NewDebian(apt, systemd, paths.sitesDirectory),
+		WebServer: frankenphp.NewDebian(apt, systemd, environment.paths.sitesDirectory),
 		DNSMasq:   dnsmasq.NewDebian(apt, systemd),
-		Composer:  composer.NewComposer(paths.homeDirectory, client),
+		Composer:  composer.NewComposer(environment.paths.homeDirectory, environment.httpClient),
 	}, nil
 }
 
