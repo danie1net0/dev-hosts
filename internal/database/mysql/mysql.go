@@ -27,7 +27,7 @@ func New(operatingSystem *system.OperatingSystem, httpClient *httpclient.Client)
 		return buildDebianInstaller(operatingSystem, httpClient)
 	}
 
-	return nil, fmt.Errorf("unsupported operating system: %s", operatingSystem.Family)
+	return nil, fmt.Errorf("mysql is not supported on %s", operatingSystem.Family)
 }
 
 func buildDebianInstaller(operatingSystem *system.OperatingSystem, httpClient *httpclient.Client) (Installer, error) {

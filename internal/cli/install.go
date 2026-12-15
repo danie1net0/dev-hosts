@@ -2,10 +2,56 @@ package cli
 
 import (
 	"github.com/spf13/cobra"
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/httpclient"
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/system"
 	"gitlab.com/danie1net0/dev-hosts/internal/setup"
+	"gitlab.com/danie1net0/dev-hosts/internal/tool/composer"
+	"gitlab.com/danie1net0/dev-hosts/internal/tool/dnsmasq"
+	"gitlab.com/danie1net0/dev-hosts/internal/tool/frankenphp"
 )
 
-func newInstallCommand(dependencies commandDependencies) *cobra.Command {
+type applicationInstallerProvider interface {
+	Services() (setup.Services, error)
+}
+
+type defaultApplicationInstallerProvider struct {
+	httpClient *httpclient.Client
+	paths      globalPaths
+}
+
+func (provider defaultApplicationInstallerProvider) Services() (setup.Services, error) {
+	emptyServices := setup.Services{}
+
+	operatingSystem, err := system.Detect()
+	if err != nil {
+		return emptyServices, err
+	}
+
+	webServer, err := frankenphp.New(operatingSystem, provider.httpClient, provider.paths.sitesDirectory)
+	if err != nil {
+		return emptyServices, err
+	}
+
+	dnsMasq, err := dnsmasq.New(operatingSystem, provider.httpClient)
+	if err != nil {
+		return emptyServices, err
+	}
+
+	return setup.Services{
+		WebServer: webServer,
+		DNSMasq:   dnsMasq,
+		Composer:  composer.New(provider.paths.homeDirectory, provider.httpClient),
+	}, nil
+}
+
+func newApplicationInstallerProvider(environment environment) applicationInstallerProvider {
+	return defaultApplicationInstallerProvider{
+		httpClient: environment.httpClient,
+		paths:      environment.paths,
+	}
+}
+
+func newInstallCommand(provider applicationInstallerProvider) *cobra.Command {
 	return &cobra.Command{
 		Use:   "install",
 		Short: "Install and configure the tools devhosts needs to serve apps",
@@ -24,12 +70,7 @@ installed are skipped, so it is safe to run install again.`,
 
 			console.Info("Detecting operating system...")
 
-			operatingSystem, err := dependencies.detect()
-			if err != nil {
-				return err
-			}
-
-			services, err := dependencies.newServices(operatingSystem)
+			services, err := provider.Services()
 			if err != nil {
 				return err
 			}

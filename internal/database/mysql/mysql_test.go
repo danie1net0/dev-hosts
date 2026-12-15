@@ -44,7 +44,7 @@ func TestNew(test *testing.T) {
 		{
 			name:             "rejects darwin",
 			operatingSystem:  system.NewOperatingSystem(system.Darwin, nil),
-			wantErrorMessage: "unsupported operating system: darwin",
+			wantErrorMessage: "mysql is not supported on darwin",
 		},
 		{
 			name:             "rejects debian without os-release",

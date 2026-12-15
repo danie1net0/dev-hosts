@@ -35,7 +35,7 @@ type Composer struct {
 	downloader         Downloader
 }
 
-func NewComposer(homeDirectory string, downloader Downloader) *Composer {
+func New(homeDirectory string, downloader Downloader) *Composer {
 	return &Composer{
 		destinationPath: filepath.Join(homeDirectory, binaryRelativePath),
 		downloader:      downloader,

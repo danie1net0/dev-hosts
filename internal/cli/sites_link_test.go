@@ -11,16 +11,16 @@ import (
 func TestSitesLinkCommand(test *testing.T) {
 	test.Run("links current directory using its name as default", func(test *testing.T) {
 		webServer := &fakeWebServer{}
-		dependencies := linkDependencies(test, webServer)
+		provider := linkProvider(test, webServer)
 		directory := projectDirectory(test, "My Project")
 
-		result := executeCommand(dependencies, "sites", "link")
+		result := executeSites(provider, "sites", "link")
 
 		if result.err != nil {
 			test.Fatalf("error = %v, want nil", result.err)
 		}
 
-		content, err := os.ReadFile(filepath.Join(dependencies.paths.sitesDirectory, "my-project.caddyfile"))
+		content, err := os.ReadFile(filepath.Join(provider.sitesDirectory, "my-project.caddyfile"))
 		if err != nil {
 			test.Fatalf("site caddyfile missing: %v", err)
 		}
@@ -43,7 +43,7 @@ func TestSitesLinkCommand(test *testing.T) {
 	})
 
 	test.Run("shows public directory as served path", func(test *testing.T) {
-		dependencies := linkDependencies(test, &fakeWebServer{})
+		provider := linkProvider(test, &fakeWebServer{})
 		directory := projectDirectory(test, "shop")
 
 		err := os.MkdirAll(filepath.Join(directory, "public"), 0o755)
@@ -56,7 +56,7 @@ func TestSitesLinkCommand(test *testing.T) {
 			test.Fatal(err)
 		}
 
-		result := executeCommand(dependencies, "sites", "link")
+		result := executeSites(provider, "sites", "link")
 
 		if result.err != nil {
 			test.Fatalf("error = %v, want nil", result.err)
@@ -69,20 +69,20 @@ func TestSitesLinkCommand(test *testing.T) {
 
 	test.Run("links current directory with given name", func(test *testing.T) {
 		webServer := &fakeWebServer{}
-		dependencies := linkDependencies(test, webServer)
+		provider := linkProvider(test, webServer)
 		projectDirectory(test, "my-project")
 
-		result := executeCommand(dependencies, "sites", "link", "shop")
+		result := executeSites(provider, "sites", "link", "shop")
 
 		if result.err != nil {
 			test.Fatalf("error = %v, want nil", result.err)
 		}
 
-		if _, err := os.Stat(filepath.Join(dependencies.paths.sitesDirectory, "shop.caddyfile")); err != nil {
+		if _, err := os.Stat(filepath.Join(provider.sitesDirectory, "shop.caddyfile")); err != nil {
 			test.Errorf("shop caddyfile missing: %v", err)
 		}
 
-		if _, err := os.Stat(filepath.Join(dependencies.paths.sitesDirectory, "my-project.caddyfile")); !os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Join(provider.sitesDirectory, "my-project.caddyfile")); !os.IsNotExist(err) {
 			test.Errorf("directory name caddyfile exists, want only given name: %v", err)
 		}
 
@@ -93,15 +93,15 @@ func TestSitesLinkCommand(test *testing.T) {
 
 	test.Run("returns error without reloading when name is already linked", func(test *testing.T) {
 		webServer := &fakeWebServer{}
-		dependencies := linkDependencies(test, webServer)
+		provider := linkProvider(test, webServer)
 		projectDirectory(test, "shop")
 
-		err := os.WriteFile(filepath.Join(dependencies.paths.sitesDirectory, "shop.caddyfile"), []byte("http://shop.test {}\n"), 0o644)
+		err := os.WriteFile(filepath.Join(provider.sitesDirectory, "shop.caddyfile"), []byte("http://shop.test {}\n"), 0o644)
 		if err != nil {
 			test.Fatal(err)
 		}
 
-		result := executeCommand(dependencies, "sites", "link")
+		result := executeSites(provider, "sites", "link")
 
 		if wantErrorMessage := "DNS name shop is already in use"; errorMessage(result.err) != wantErrorMessage {
 			test.Errorf("error = %q, want %q", errorMessage(result.err), wantErrorMessage)
@@ -117,10 +117,10 @@ func TestSitesLinkCommand(test *testing.T) {
 	})
 
 	test.Run("does not report success when reload fails", func(test *testing.T) {
-		dependencies := linkDependencies(test, &fakeWebServer{reloadError: errors.New("exit status 1")})
+		provider := linkProvider(test, &fakeWebServer{reloadError: errors.New("exit status 1")})
 		projectDirectory(test, "shop")
 
-		result := executeCommand(dependencies, "sites", "link")
+		result := executeSites(provider, "sites", "link")
 
 		if wantErrorMessage := "exit status 1"; errorMessage(result.err) != wantErrorMessage {
 			test.Errorf("error = %q, want %q", errorMessage(result.err), wantErrorMessage)
@@ -132,7 +132,7 @@ func TestSitesLinkCommand(test *testing.T) {
 	})
 
 	test.Run("rejects more than one name without detecting operating system", func(test *testing.T) {
-		result := executeCommand(unusedDependencies(test), "sites", "link", "shop", "store")
+		result := executeSites(unusedSitesProvider(test), "sites", "link", "shop", "store")
 
 		if wantErrorMessage := "accepts at most 1 arg(s), received 2"; errorMessage(result.err) != wantErrorMessage {
 			test.Errorf("error = %q, want %q", errorMessage(result.err), wantErrorMessage)
@@ -140,7 +140,7 @@ func TestSitesLinkCommand(test *testing.T) {
 	})
 
 	test.Run("shows help without detecting operating system", func(test *testing.T) {
-		result := executeCommand(unusedDependencies(test), "sites", "link", "--help")
+		result := executeSites(unusedSitesProvider(test), "sites", "link", "--help")
 
 		if result.err != nil {
 			test.Errorf("error = %v, want nil", result.err)

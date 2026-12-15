@@ -141,7 +141,7 @@ func TestComposerInstall(test *testing.T) {
 		php := installFakePHP(test, 0, 0)
 		downloader := validDownloader()
 
-		err := NewComposer(homeDirectory, downloader).Install()
+		err := New(homeDirectory, downloader).Install()
 		if err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
@@ -184,7 +184,7 @@ func TestComposerInstall(test *testing.T) {
 		installFakePHP(test, 0, 0)
 		downloader := validDownloader()
 
-		err := NewComposer(test.TempDir(), downloader).Install()
+		err := New(test.TempDir(), downloader).Install()
 		if err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
@@ -200,7 +200,7 @@ func TestComposerInstall(test *testing.T) {
 		downloader := validDownloader()
 		downloader.responses[checksumURL] = []byte(checksumOf(installerContent) + "\n")
 
-		err := NewComposer(test.TempDir(), downloader).Install()
+		err := New(test.TempDir(), downloader).Install()
 		if err != nil {
 			test.Errorf("unexpected error: %v", err)
 		}
@@ -222,7 +222,7 @@ func TestComposerInstall(test *testing.T) {
 			test.Fatal(err)
 		}
 
-		err = NewComposer(homeDirectory, downloader).Install()
+		err = New(homeDirectory, downloader).Install()
 		if err != nil {
 			test.Fatalf("unexpected error: %v", err)
 		}
@@ -245,7 +245,7 @@ func TestComposerInstall(test *testing.T) {
 			test.Fatal(err)
 		}
 
-		err = NewComposer(homeDirectory, downloader).Install()
+		err = New(homeDirectory, downloader).Install()
 
 		if !errors.Is(err, syscall.ENOTDIR) {
 			test.Errorf("error = %v, want %v", err, syscall.ENOTDIR)
@@ -265,7 +265,7 @@ func TestComposerInstall(test *testing.T) {
 		php := installFakePHP(test, 1, 0)
 		downloader := validDownloader()
 
-		err := NewComposer(test.TempDir(), downloader).Install()
+		err := New(test.TempDir(), downloader).Install()
 
 		if wantErrorMessage := "php is not installed"; errorMessage(err) != wantErrorMessage {
 			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
@@ -289,7 +289,7 @@ func TestComposerInstall(test *testing.T) {
 		downloader := validDownloader()
 		downloader.responses[composerInstallerURL] = []byte("<?php echo 'tampered';")
 
-		err := NewComposer(homeDirectory, downloader).Install()
+		err := New(homeDirectory, downloader).Install()
 
 		wantErrorMessage := "checksum mismatch: expected " + checksumOf(installerContent) + ", got " + checksumOf("<?php echo 'tampered';")
 		if errorMessage(err) != wantErrorMessage {
@@ -320,7 +320,7 @@ func TestComposerInstall(test *testing.T) {
 			downloader := validDownloader()
 			downloader.failures = map[string]error{downloadErrorCase.url: downloadError}
 
-			err := NewComposer(test.TempDir(), downloader).Install()
+			err := New(test.TempDir(), downloader).Install()
 
 			if err != downloadError {
 				test.Errorf("error = %v, want %v", err, downloadError)
@@ -338,7 +338,7 @@ func TestComposerInstall(test *testing.T) {
 		temporaryDirectory := isolateTemporaryDirectory(test)
 		installFakePHP(test, 0, 1)
 
-		err := NewComposer(test.TempDir(), validDownloader()).Install()
+		err := New(test.TempDir(), validDownloader()).Install()
 
 		if wantErrorMessage := "install composer: exit status 1"; errorMessage(err) != wantErrorMessage {
 			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
@@ -364,7 +364,7 @@ func TestComposerInstall(test *testing.T) {
 			}
 		})
 
-		err = NewComposer(homeDirectory, validDownloader()).Install()
+		err = New(homeDirectory, validDownloader()).Install()
 
 		if !errors.Is(err, fs.ErrPermission) {
 			test.Errorf("error = %v, want %v", err, fs.ErrPermission)
@@ -383,7 +383,7 @@ func TestComposerInstall(test *testing.T) {
 }
 
 func TestComposerBinaryDirectory(test *testing.T) {
-	composer := NewComposer("/home/me", validDownloader())
+	composer := New("/home/me", validDownloader())
 
 	if got, want := composer.BinaryDirectory(), "/home/me/.local/bin"; got != want {
 		test.Errorf("BinaryDirectory() = %q, want %q", got, want)
@@ -408,7 +408,7 @@ func TestComposerIsInPath(test *testing.T) {
 		test.Run(testCase.name, func(test *testing.T) {
 			test.Setenv("PATH", testCase.path)
 
-			if got := NewComposer("/home/me", validDownloader()).IsInPath(); got != testCase.want {
+			if got := New("/home/me", validDownloader()).IsInPath(); got != testCase.want {
 				test.Errorf("IsInPath() = %v, want %v", got, testCase.want)
 			}
 		})

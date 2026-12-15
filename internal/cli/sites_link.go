@@ -2,13 +2,12 @@ package cli
 
 import (
 	"fmt"
-	"os"
 
 	"github.com/spf13/cobra"
 	"gitlab.com/danie1net0/dev-hosts/internal/site"
 )
 
-func newSitesLinkCommand(dependencies commandDependencies) *cobra.Command {
+func newSitesLinkCommand(provider sitesProvider) *cobra.Command {
 	return &cobra.Command{
 		Use:   "link [name]",
 		Short: "Publish the current directory on a local domain",
@@ -30,24 +29,19 @@ Linking a name that already points to another directory fails.`,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			console := newConsole(command.OutOrStdout(), command.ErrOrStderr())
 
-			currentDirectory, err := os.Getwd()
+			currentDirectory, err := workingDirectory()
 			if err != nil {
-				return fmt.Errorf("unable to identify the current directory: %w", err)
+				return err
 			}
 
 			name := siteName(arguments, currentDirectory)
 
-			operatingSystem, err := dependencies.detect()
+			webServer, err := provider.WebServer()
 			if err != nil {
 				return err
 			}
 
-			services, err := dependencies.newServices(operatingSystem)
-			if err != nil {
-				return err
-			}
-
-			targetSite, err := site.NewSite(name, currentDirectory, dependencies.paths.sitesDirectory, site.HTTP, services.WebServer)
+			targetSite, err := site.NewSite(name, currentDirectory, provider.SitesDirectory(), site.HTTP, webServer)
 			if err != nil {
 				return err
 			}

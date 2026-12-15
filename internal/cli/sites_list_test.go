@@ -1,27 +1,17 @@
 package cli
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
-func listDependencies(test *testing.T) commandDependencies {
-	test.Helper()
-
-	dependencies := unusedDependencies(test)
-	dependencies.paths = globalPaths{sitesDirectory: filepath.Join(test.TempDir(), "sites")}
-
-	return dependencies
-}
-
 func TestSitesListCommand(test *testing.T) {
 	test.Run("shows linked sites in table without detecting operating system", func(test *testing.T) {
-		dependencies := listDependencies(test)
-		writeSite(test, dependencies.paths.sitesDirectory, "shop.caddyfile", "http://shop.test {\n\troot * \"/projects/shop/public\"\n\tphp_server\n}\n")
-		writeSite(test, dependencies.paths.sitesDirectory, "blog.caddyfile", "https://blog.test {\n\troot * \"/projects/My Blog\"\n\tphp_server\n}\n")
+		provider := unusedSitesProvider(test)
+		writeSite(test, provider.sitesDirectory, "shop.caddyfile", "http://shop.test {\n\troot * \"/projects/shop/public\"\n\tphp_server\n}\n")
+		writeSite(test, provider.sitesDirectory, "blog.caddyfile", "https://blog.test {\n\troot * \"/projects/My Blog\"\n\tphp_server\n}\n")
 
-		result := executeCommand(dependencies, "sites", "list")
+		result := executeSites(provider, "sites", "list")
 
 		if result.err != nil {
 			test.Fatalf("error = %v, want nil", result.err)
@@ -36,15 +26,15 @@ func TestSitesListCommand(test *testing.T) {
 	})
 
 	test.Run("lists site linked by link command", func(test *testing.T) {
-		dependencies := linkDependencies(test, &fakeWebServer{})
+		provider := linkProvider(test, &fakeWebServer{})
 		directory := projectDirectory(test, "My Project")
 
-		linkResult := executeCommand(dependencies, "sites", "link")
+		linkResult := executeSites(provider, "sites", "link")
 		if linkResult.err != nil {
 			test.Fatalf("link error = %v, want nil", linkResult.err)
 		}
 
-		result := executeCommand(dependencies, "sites", "list")
+		result := executeSites(provider, "sites", "list")
 
 		if result.err != nil {
 			test.Fatalf("error = %v, want nil", result.err)
@@ -56,7 +46,7 @@ func TestSitesListCommand(test *testing.T) {
 	})
 
 	test.Run("shows message when sites directory does not exist", func(test *testing.T) {
-		result := executeCommand(listDependencies(test), "sites", "list")
+		result := executeSites(unusedSitesProvider(test), "sites", "list")
 
 		if result.err != nil {
 			test.Errorf("error = %v, want nil", result.err)
@@ -68,10 +58,10 @@ func TestSitesListCommand(test *testing.T) {
 	})
 
 	test.Run("shows message when sites directory has no site", func(test *testing.T) {
-		dependencies := listDependencies(test)
-		writeSite(test, dependencies.paths.sitesDirectory, "notes.txt", "not a site")
+		provider := unusedSitesProvider(test)
+		writeSite(test, provider.sitesDirectory, "notes.txt", "not a site")
 
-		result := executeCommand(dependencies, "sites", "list")
+		result := executeSites(provider, "sites", "list")
 
 		if result.err != nil {
 			test.Errorf("error = %v, want nil", result.err)
@@ -83,10 +73,10 @@ func TestSitesListCommand(test *testing.T) {
 	})
 
 	test.Run("returns error without table when site file is invalid", func(test *testing.T) {
-		dependencies := listDependencies(test)
-		writeSite(test, dependencies.paths.sitesDirectory, "shop.caddyfile", "shop.test {\n}\n")
+		provider := unusedSitesProvider(test)
+		writeSite(test, provider.sitesDirectory, "shop.caddyfile", "shop.test {\n}\n")
 
-		result := executeCommand(dependencies, "sites", "list")
+		result := executeSites(provider, "sites", "list")
 
 		if wantErrorMessage := "read site shop.caddyfile: invalid address"; errorMessage(result.err) != wantErrorMessage {
 			test.Errorf("error = %q, want %q", errorMessage(result.err), wantErrorMessage)
@@ -98,7 +88,7 @@ func TestSitesListCommand(test *testing.T) {
 	})
 
 	test.Run("rejects arguments", func(test *testing.T) {
-		result := executeCommand(listDependencies(test), "sites", "list", "shop")
+		result := executeSites(unusedSitesProvider(test), "sites", "list", "shop")
 
 		if wantErrorMessage := `unknown command "shop" for "devhosts sites list"`; errorMessage(result.err) != wantErrorMessage {
 			test.Errorf("error = %q, want %q", errorMessage(result.err), wantErrorMessage)

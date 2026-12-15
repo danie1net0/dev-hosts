@@ -4,40 +4,11 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
-	"gitlab.com/danie1net0/dev-hosts/internal/database/mysql"
-	"gitlab.com/danie1net0/dev-hosts/internal/platform/httpclient"
-	"gitlab.com/danie1net0/dev-hosts/internal/platform/system"
 )
 
 var availableServices = []string{"mysql"}
 
-type serviceInstaller interface {
-	Install() error
-}
-
-type installerProvider interface {
-	Detect() (*system.OperatingSystem, error)
-	Installer(operatingSystem *system.OperatingSystem, name string) (serviceInstaller, error)
-}
-
-type systemInstallerProvider struct {
-	httpClient *httpclient.Client
-}
-
-func (systemInstallerProvider) Detect() (*system.OperatingSystem, error) {
-	return system.Detect()
-}
-
-func (provider systemInstallerProvider) Installer(operatingSystem *system.OperatingSystem, name string) (serviceInstaller, error) {
-	switch name {
-	case "mysql":
-		return mysql.New(operatingSystem, provider.httpClient)
-	default:
-		return nil, fmt.Errorf("service %s is not available", name)
-	}
-}
-
-func newServicesInstallCommand(provider installerProvider) *cobra.Command {
+func newServicesInstallCommand(provider serviceInstallerProvider) *cobra.Command {
 	return &cobra.Command{
 		Use:   "install <service>",
 		Short: "Install and start a local service",
@@ -55,12 +26,7 @@ completes the missing steps.`,
 
 			serviceName := arguments[0]
 
-			operatingSystem, err := provider.Detect()
-			if err != nil {
-				return err
-			}
-
-			installer, err := provider.Installer(operatingSystem, serviceName)
+			installer, err := provider.Installer(serviceName)
 			if err != nil {
 				return err
 			}

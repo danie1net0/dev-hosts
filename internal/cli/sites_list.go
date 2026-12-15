@@ -2,10 +2,9 @@ package cli
 
 import (
 	"github.com/spf13/cobra"
-	"gitlab.com/danie1net0/dev-hosts/internal/site"
 )
 
-func newSitesListCommand(dependencies commandDependencies) *cobra.Command {
+func newSitesListCommand(provider sitesProvider) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
 		Short: "List the linked sites",
@@ -14,9 +13,7 @@ func newSitesListCommand(dependencies commandDependencies) *cobra.Command {
 		RunE: func(command *cobra.Command, _ []string) error {
 			console := newConsole(command.OutOrStdout(), command.ErrOrStderr())
 
-			registry := site.NewRegistry(dependencies.paths.sitesDirectory)
-
-			sites, err := registry.Sites()
+			sites, err := provider.Registry().Sites()
 			if err != nil {
 				return err
 			}

@@ -9,6 +9,9 @@ import (
 	"time"
 
 	"gitlab.com/danie1net0/dev-hosts/internal/platform/command"
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/httpclient"
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/packagemanager"
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/system"
 )
 
 const (
@@ -17,6 +20,28 @@ const (
 	adminAddress         = "127.0.0.1:2019"
 	adminConfigURL       = "http://" + adminAddress + "/config/"
 )
+
+type WebServer interface {
+	Install() error
+	Reload() error
+	Configure() error
+}
+
+func New(operatingSystem *system.OperatingSystem, httpClient *httpclient.Client, sitesDirectory string) (WebServer, error) {
+	switch operatingSystem.Family {
+	case system.Darwin:
+		darwin, err := NewDarwin(packagemanager.NewBrew(), sitesDirectory)
+		if err != nil {
+			return nil, err
+		}
+
+		return darwin, nil
+	case system.Debian:
+		return NewDebian(packagemanager.NewApt(httpClient), system.NewSystemd(), sitesDirectory), nil
+	default:
+		return nil, fmt.Errorf("web server is not supported on %s", operatingSystem.Family)
+	}
+}
 
 func caddyfileLines(sitesDirectory string) []string {
 	return []string{

@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"gitlab.com/danie1net0/dev-hosts/internal/database/mysql"
-	"gitlab.com/danie1net0/dev-hosts/internal/platform/system"
 )
 
 type fakeServiceInstaller struct {
@@ -23,23 +22,12 @@ func (installer *fakeServiceInstaller) Install() error {
 }
 
 type fakeInstallerProvider struct {
-	operatingSystem          *system.OperatingSystem
-	detectError              error
-	installer                *fakeServiceInstaller
-	installerError           error
-	detectCalls              int
-	installerOperatingSystem *system.OperatingSystem
-	installerNames           []string
+	installer      *fakeServiceInstaller
+	installerError error
+	installerNames []string
 }
 
-func (provider *fakeInstallerProvider) Detect() (*system.OperatingSystem, error) {
-	provider.detectCalls++
-
-	return provider.operatingSystem, provider.detectError
-}
-
-func (provider *fakeInstallerProvider) Installer(operatingSystem *system.OperatingSystem, name string) (serviceInstaller, error) {
-	provider.installerOperatingSystem = operatingSystem
+func (provider *fakeInstallerProvider) Installer(name string) (serviceInstaller, error) {
 	provider.installerNames = append(provider.installerNames, name)
 
 	if provider.installerError != nil {
@@ -51,12 +39,11 @@ func (provider *fakeInstallerProvider) Installer(operatingSystem *system.Operati
 
 func newFakeInstallerProvider() *fakeInstallerProvider {
 	return &fakeInstallerProvider{
-		operatingSystem: debianOperatingSystem(),
-		installer:       &fakeServiceInstaller{},
+		installer: &fakeServiceInstaller{},
 	}
 }
 
-func executeServicesInstall(provider installerProvider, arguments ...string) commandResult {
+func executeServicesInstall(provider serviceInstallerProvider, arguments ...string) commandResult {
 	var output bytes.Buffer
 	var errorOutput bytes.Buffer
 
@@ -75,17 +62,13 @@ func executeServicesInstall(provider installerProvider, arguments ...string) com
 }
 
 func TestServicesInstallCommand(test *testing.T) {
-	test.Run("installs given service on detected operating system", func(test *testing.T) {
+	test.Run("installs given service", func(test *testing.T) {
 		provider := newFakeInstallerProvider()
 
 		result := executeServicesInstall(provider, "mysql")
 
 		if result.err != nil {
 			test.Fatalf("error = %v, want nil", result.err)
-		}
-
-		if provider.installerOperatingSystem != provider.operatingSystem {
-			test.Errorf("installer operating system = %+v, want %+v", provider.installerOperatingSystem, provider.operatingSystem)
 		}
 
 		if want := []string{"mysql"}; !reflect.DeepEqual(provider.installerNames, want) {
@@ -100,22 +83,6 @@ func TestServicesInstallCommand(test *testing.T) {
 			if !strings.Contains(result.output, want) {
 				test.Errorf("output = %q, want %q", result.output, want)
 			}
-		}
-	})
-
-	test.Run("returns detect error without building installer", func(test *testing.T) {
-		detectError := errors.New("detect failed")
-		provider := newFakeInstallerProvider()
-		provider.detectError = detectError
-
-		result := executeServicesInstall(provider, "mysql")
-
-		if result.err != detectError {
-			test.Errorf("error = %v, want %v", result.err, detectError)
-		}
-
-		if len(provider.installerNames) != 0 {
-			test.Errorf("installer names = %q, want empty", provider.installerNames)
 		}
 	})
 
@@ -167,7 +134,7 @@ func TestServicesInstallCommand(test *testing.T) {
 	}
 
 	for _, testCase := range argumentCases {
-		test.Run(testCase.name+" without detecting operating system", func(test *testing.T) {
+		test.Run(testCase.name+" without building installer", func(test *testing.T) {
 			provider := newFakeInstallerProvider()
 
 			result := executeServicesInstall(provider, testCase.arguments...)
@@ -176,59 +143,37 @@ func TestServicesInstallCommand(test *testing.T) {
 				test.Errorf("error = %q, want %q", errorMessage(result.err), testCase.wantErrorMessage)
 			}
 
-			if provider.detectCalls != 0 {
-				test.Errorf("detect calls = %d, want 0", provider.detectCalls)
+			if len(provider.installerNames) != 0 {
+				test.Errorf("installer names = %q, want empty", provider.installerNames)
 			}
 		})
 	}
 }
 
-func TestSystemInstallerProvider(test *testing.T) {
-	provider := systemInstallerProvider{httpClient: testClient}
+func TestDefaultServiceInstallerProvider(test *testing.T) {
+	provider := defaultServiceInstallerProvider{httpClient: testClient}
 
-	test.Run("detects operating system with system detect", func(test *testing.T) {
-		wantOperatingSystem, wantError := system.Detect()
-
-		operatingSystem, err := provider.Detect()
-
-		if !reflect.DeepEqual(operatingSystem, wantOperatingSystem) {
-			test.Errorf("operating system = %+v, want %+v", operatingSystem, wantOperatingSystem)
+	test.Run("is built from environment", func(test *testing.T) {
+		if got := newServiceInstallerProvider(testEnvironment); got != provider {
+			test.Errorf("provider = %+v, want %+v", got, provider)
 		}
+	})
 
+	test.Run("builds mysql installer for detected operating system", func(test *testing.T) {
+		installer, err := provider.Installer("mysql")
+
+		wantInstaller, wantError := mysql.New(detectedOperatingSystem(test), testClient)
 		if errorMessage(err) != errorMessage(wantError) {
 			test.Errorf("error = %q, want %q", errorMessage(err), errorMessage(wantError))
 		}
-	})
 
-	test.Run("builds mysql installer", func(test *testing.T) {
-		osRelease := &system.OSRelease{ID: "debian", VersionCodename: "bookworm"}
-		operatingSystem := system.NewOperatingSystem(system.Debian, osRelease)
-
-		installer, err := provider.Installer(operatingSystem, "mysql")
-
-		if err != nil {
-			test.Fatalf("error = %v, want nil", err)
-		}
-
-		if _, isMySQLDebian := installer.(*mysql.Debian); !isMySQLDebian {
-			test.Errorf("installer = %T, want *mysql.Debian", installer)
-		}
-	})
-
-	test.Run("returns mysql factory error without installer", func(test *testing.T) {
-		installer, err := provider.Installer(system.NewOperatingSystem(system.Darwin, nil), "mysql")
-
-		if installer != nil {
-			test.Errorf("installer = %T, want nil", installer)
-		}
-
-		if wantErrorMessage := "unsupported operating system: darwin"; errorMessage(err) != wantErrorMessage {
-			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
+		if reflect.TypeOf(installer) != reflect.TypeOf(wantInstaller) {
+			test.Errorf("installer = %T, want %T", installer, wantInstaller)
 		}
 	})
 
 	test.Run("returns error for unknown service", func(test *testing.T) {
-		installer, err := provider.Installer(debianOperatingSystem(), "postgres")
+		installer, err := provider.Installer("postgres")
 
 		if installer != nil {
 			test.Errorf("installer = %T, want nil", installer)

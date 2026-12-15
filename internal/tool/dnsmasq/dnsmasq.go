@@ -9,6 +9,9 @@ import (
 
 	"gitlab.com/danie1net0/dev-hosts/internal/platform/command"
 	"gitlab.com/danie1net0/dev-hosts/internal/platform/configfile"
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/httpclient"
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/packagemanager"
+	"gitlab.com/danie1net0/dev-hosts/internal/platform/system"
 )
 
 const (
@@ -17,6 +20,26 @@ const (
 	dnsmasqPort        = "5300"
 	verificationHost   = "devhosts.test"
 )
+
+type Server interface {
+	Configure() error
+}
+
+func New(operatingSystem *system.OperatingSystem, httpClient *httpclient.Client) (Server, error) {
+	switch operatingSystem.Family {
+	case system.Darwin:
+		darwin, err := NewDarwin(packagemanager.NewBrew())
+		if err != nil {
+			return nil, err
+		}
+
+		return darwin, nil
+	case system.Debian:
+		return NewDebian(packagemanager.NewApt(httpClient), system.NewSystemd()), nil
+	default:
+		return nil, fmt.Errorf("dnsmasq is not supported on %s", operatingSystem.Family)
+	}
+}
 
 func checkDnsmasqResolves() error {
 	resolver := &net.Resolver{

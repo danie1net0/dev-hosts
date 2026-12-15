@@ -8,12 +8,6 @@ import (
 
 	"github.com/spf13/cobra"
 	"gitlab.com/danie1net0/dev-hosts/internal/platform/httpclient"
-	"gitlab.com/danie1net0/dev-hosts/internal/platform/packagemanager"
-	"gitlab.com/danie1net0/dev-hosts/internal/platform/system"
-	"gitlab.com/danie1net0/dev-hosts/internal/setup"
-	"gitlab.com/danie1net0/dev-hosts/internal/tool/composer"
-	"gitlab.com/danie1net0/dev-hosts/internal/tool/dnsmasq"
-	"gitlab.com/danie1net0/dev-hosts/internal/tool/frankenphp"
 )
 
 const timeoutDownload = 30 * time.Second
@@ -23,18 +17,12 @@ type globalPaths struct {
 	homeDirectory  string
 }
 
-type commandDependencies struct {
-	detect      func() (*system.OperatingSystem, error)
-	newServices func(operatingSystem *system.OperatingSystem) (setup.Services, error)
-	paths       globalPaths
-}
-
 type environment struct {
 	paths      globalPaths
 	httpClient *httpclient.Client
 }
 
-func newRootCommand(dependencies commandDependencies, environment environment) *cobra.Command {
+func newRootCommand(environment environment) *cobra.Command {
 	rootCommand := &cobra.Command{
 		Use:   "devhosts",
 		Short: "Publish apps on local domains with HTTPS",
@@ -50,9 +38,9 @@ an app, another one removes it.`,
 		SilenceErrors: true,
 	}
 
-	rootCommand.AddCommand(newInstallCommand(dependencies))
-	rootCommand.AddCommand(newSitesCommand(dependencies))
-	rootCommand.AddCommand(newServicesCommand(environment))
+	rootCommand.AddCommand(newInstallCommand(newApplicationInstallerProvider(environment)))
+	rootCommand.AddCommand(newSitesCommand(newSitesProvider(environment)))
+	rootCommand.AddCommand(newServicesCommand(newServiceInstallerProvider(environment)))
 
 	return rootCommand
 }
@@ -71,13 +59,11 @@ func Execute() {
 		httpClient: httpclient.New(timeoutDownload),
 	}
 
-	dependencies := buildDependencies(environment)
-
-	os.Exit(run(dependencies, environment, os.Args[1:], console))
+	os.Exit(run(environment, os.Args[1:], console))
 }
 
-func run(dependencies commandDependencies, environment environment, arguments []string, console *console) int {
-	command := newRootCommand(dependencies, environment)
+func run(environment environment, arguments []string, console *console) int {
+	command := newRootCommand(environment)
 	command.SetArgs(arguments)
 	command.SetOut(console.output)
 	command.SetErr(console.errorOutput)
@@ -90,55 +76,6 @@ func run(dependencies commandDependencies, environment environment, arguments []
 	}
 
 	return 0
-}
-
-func buildDependencies(environment environment) commandDependencies {
-	return commandDependencies{
-		detect: system.Detect,
-		newServices: func(operatingSystem *system.OperatingSystem) (setup.Services, error) {
-			if operatingSystem.Family == system.Darwin {
-				return buildDarwinServices(environment)
-			}
-
-			if operatingSystem.Family == system.Debian {
-				return buildDebianServices(environment)
-			}
-
-			return setup.Services{}, fmt.Errorf("services are not supported on %s", operatingSystem.Family)
-		},
-		paths: environment.paths,
-	}
-}
-
-func buildDarwinServices(environment environment) (setup.Services, error) {
-	brew := packagemanager.NewBrew()
-
-	dnsmasqDarwin, err := dnsmasq.NewDarwin(brew)
-	if err != nil {
-		return setup.Services{}, err
-	}
-
-	frankenphpDarwin, err := frankenphp.NewDarwin(brew, environment.paths.sitesDirectory)
-	if err != nil {
-		return setup.Services{}, err
-	}
-
-	return setup.Services{
-		WebServer: frankenphpDarwin,
-		DNSMasq:   dnsmasqDarwin,
-		Composer:  composer.NewComposer(environment.paths.homeDirectory, environment.httpClient),
-	}, nil
-}
-
-func buildDebianServices(environment environment) (setup.Services, error) {
-	apt := packagemanager.NewApt(environment.httpClient)
-	systemd := system.NewSystemd()
-
-	return setup.Services{
-		WebServer: frankenphp.NewDebian(apt, systemd, environment.paths.sitesDirectory),
-		DNSMasq:   dnsmasq.NewDebian(apt, systemd),
-		Composer:  composer.NewComposer(environment.paths.homeDirectory, environment.httpClient),
-	}, nil
 }
 
 func buildPaths() (globalPaths, error) {
