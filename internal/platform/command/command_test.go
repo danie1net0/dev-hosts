@@ -285,6 +285,7 @@ func TestWriteFileAsRoot(test *testing.T) {
 		stubEffectiveUserID(test, 0)
 		sudoLogPath := commandtest.InstallFakeCommand(test, "sudo", 1)
 		logPath, captureDirectory := commandtest.InstallFakeTee(test, "")
+		chmodLogPath := commandtest.InstallFakeCommand(test, "chmod", 0)
 
 		err := WriteFileAsRoot("/etc/example/file.conf", []byte("content\n"))
 		if err != nil {
@@ -297,6 +298,10 @@ func TestWriteFileAsRoot(test *testing.T) {
 
 		if got := commandtest.ReadCaptured(test, captureDirectory, "file.conf"); got != "content\n" {
 			test.Errorf("written content = %q, want %q", got, "content\n")
+		}
+
+		if got, want := commandtest.ReadCalls(test, chmodLogPath), []string{"0644 /etc/example/file.conf"}; !reflect.DeepEqual(got, want) {
+			test.Errorf("chmod calls = %v, want %v", got, want)
 		}
 
 		commandtest.AssertNoCalls(test, sudoLogPath)
@@ -312,7 +317,7 @@ func TestWriteFileAsRoot(test *testing.T) {
 			test.Fatalf("unexpected error: %v", err)
 		}
 
-		if got, want := commandtest.ReadCalls(test, sudoLogPath), []string{"tee /etc/example/file.conf"}; !reflect.DeepEqual(got, want) {
+		if got, want := commandtest.ReadCalls(test, sudoLogPath), []string{"tee /etc/example/file.conf", "chmod 0644 /etc/example/file.conf"}; !reflect.DeepEqual(got, want) {
 			test.Errorf("sudo calls = %v, want %v", got, want)
 		}
 
@@ -321,13 +326,39 @@ func TestWriteFileAsRoot(test *testing.T) {
 		}
 	})
 
-	test.Run("returns exit error when tee fails", func(test *testing.T) {
+	test.Run("returns write error with context without changing permission", func(test *testing.T) {
 		stubEffectiveUserID(test, 0)
 		commandtest.InstallFakeTee(test, "/etc/example/file.conf")
+		chmodLogPath := commandtest.InstallFakeCommand(test, "chmod", 0)
+
+		err := WriteFileAsRoot("/etc/example/file.conf", []byte("content"))
 
 		var exitError *exec.ExitError
-		if err := WriteFileAsRoot("/etc/example/file.conf", []byte("content")); !errors.As(err, &exitError) {
+		if !errors.As(err, &exitError) {
 			test.Errorf("error = %v, want *exec.ExitError", err)
+		}
+
+		if wantErrorMessage := "write file: exit status 1"; err == nil || err.Error() != wantErrorMessage {
+			test.Errorf("error = %v, want %q", err, wantErrorMessage)
+		}
+
+		commandtest.AssertNoCalls(test, chmodLogPath)
+	})
+
+	test.Run("returns permission error with context", func(test *testing.T) {
+		stubEffectiveUserID(test, 0)
+		commandtest.InstallFakeTee(test, "")
+		commandtest.InstallFakeCommand(test, "chmod", 1)
+
+		err := WriteFileAsRoot("/etc/example/file.conf", []byte("content"))
+
+		var exitError *exec.ExitError
+		if !errors.As(err, &exitError) {
+			test.Errorf("error = %v, want *exec.ExitError", err)
+		}
+
+		if wantErrorMessage := "set file permission: exit status 1"; err == nil || err.Error() != wantErrorMessage {
+			test.Errorf("error = %v, want %q", err, wantErrorMessage)
 		}
 	})
 

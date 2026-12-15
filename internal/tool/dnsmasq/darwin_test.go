@@ -311,7 +311,7 @@ func TestDarwinWriteResolverConfig(test *testing.T) {
 
 		err := (&Darwin{}).writeResolverConfig()
 
-		if wantErrorMessage := "write config file /etc/resolver/test: exit status 1"; errorMessage(err) != wantErrorMessage {
+		if wantErrorMessage := "write config file /etc/resolver/test: write file: exit status 1"; errorMessage(err) != wantErrorMessage {
 			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
 		}
 	})

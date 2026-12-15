@@ -230,7 +230,7 @@ func TestWriteDnsmasqConfig(test *testing.T) {
 			name:             "returns write error without validating config",
 			failingTeePath:   "/etc/dnsmasq.d/devhosts.conf",
 			wantTeeCalled:    true,
-			wantErrorMessage: "write config file /etc/dnsmasq.d/devhosts.conf: exit status 1",
+			wantErrorMessage: "write config file /etc/dnsmasq.d/devhosts.conf: write file: exit status 1",
 		},
 		{
 			name:              "returns validation error with context",
@@ -299,7 +299,7 @@ func TestWriteResolvedConfig(test *testing.T) {
 
 		err := (&Debian{}).writeResolvedConfig()
 
-		wantErrorMessage := "write config file /etc/systemd/resolved.conf.d/devhosts.conf: exit status 1"
+		wantErrorMessage := "write config file /etc/systemd/resolved.conf.d/devhosts.conf: write file: exit status 1"
 		if errorMessage(err) != wantErrorMessage {
 			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
 		}

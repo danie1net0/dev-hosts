@@ -634,7 +634,7 @@ func TestDebianInstall(test *testing.T) {
 
 		err := newUbuntuDebian(apt, systemd, &fakeHTTPClient{}).Install()
 
-		if wantErrorMessage := "write mysql bind config: exit status 1"; errorMessage(err) != wantErrorMessage {
+		if wantErrorMessage := "write mysql bind config: write file: exit status 1"; errorMessage(err) != wantErrorMessage {
 			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
 		}
 

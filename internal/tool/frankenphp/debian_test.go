@@ -298,7 +298,7 @@ func TestDebianWriteCaddyfile(test *testing.T) {
 
 		err := (&Debian{sitesDirectory: "/sites"}).writeCaddyfile()
 
-		if wantErrorMessage := "write config file /etc/devhosts/Caddyfile: exit status 1"; errorMessage(err) != wantErrorMessage {
+		if wantErrorMessage := "write config file /etc/devhosts/Caddyfile: write file: exit status 1"; errorMessage(err) != wantErrorMessage {
 			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
 		}
 	})
@@ -376,7 +376,7 @@ func TestDebianWriteSystemdConfig(test *testing.T) {
 
 		err := (&Debian{}).writeSystemdConfig()
 
-		if wantErrorMessage := "write frankenphp systemd config: exit status 1"; errorMessage(err) != wantErrorMessage {
+		if wantErrorMessage := "write frankenphp systemd config: write file: exit status 1"; errorMessage(err) != wantErrorMessage {
 			test.Errorf("error = %q, want %q", errorMessage(err), wantErrorMessage)
 		}
 	})

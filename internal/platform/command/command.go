@@ -2,10 +2,13 @@ package command
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 )
+
+const rootFilePermission = "0644"
 
 var effectiveUserID = os.Geteuid
 
@@ -59,7 +62,15 @@ func WriteFileAsRoot(path string, content []byte) error {
 	command.Stdout = io.Discard
 	command.Stderr = os.Stderr
 
-	return command.Run()
+	if err := command.Run(); err != nil {
+		return fmt.Errorf("write file: %w", err)
+	}
+
+	if err := RunAsRoot("chmod", rootFilePermission, path); err != nil {
+		return fmt.Errorf("set file permission: %w", err)
+	}
+
+	return nil
 }
 
 func InstallDirectory(path string, permission string) error {

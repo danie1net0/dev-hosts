@@ -77,6 +77,7 @@ func InstallFakeTee(test *testing.T, failingPath string) (string, string) {
 		test.Fatal(err)
 	}
 
+	installFake(test, "chmod", fakeConfig{})
 	logPath := installFake(test, "tee", fakeConfig{mode: "tee", failing: failingPath, capture: captureDirectory})
 
 	return logPath, captureDirectory

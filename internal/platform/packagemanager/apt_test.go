@@ -243,13 +243,13 @@ func TestAptAddRepository(test *testing.T) {
 			name:             "returns key write error without writing source",
 			failingTeePath:   keyPath,
 			wantTeeCalls:     []string{keyPath},
-			wantErrorMessage: "write repository key: exit status 1",
+			wantErrorMessage: "write repository key: write file: exit status 1",
 		},
 		{
 			name:             "returns source write error without updating package list",
 			failingTeePath:   sourcePath,
 			wantTeeCalls:     []string{keyPath, sourcePath},
-			wantErrorMessage: "write repository line: exit status 1",
+			wantErrorMessage: "write repository line: write file: exit status 1",
 		},
 		{
 			name:             "returns update error with context",
